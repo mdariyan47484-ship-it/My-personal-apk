@@ -23,9 +23,9 @@ import org.junit.Test
 class RailwayServerEngineTest {
 
   @Test
-  fun `railway server v16 linux compressed bootstrap stays under limit and preserves required invariants`() {
+  fun `railway server v17 linux compressed bootstrap stays under limit and preserves required invariants`() {
     val serverPy = RailwayServerGenerator.generateServerPy()
-    assertEquals(16, RailwayServerGenerator.SERVER_REV)
+    assertEquals(17, RailwayServerGenerator.SERVER_REV)
     val dockerfile = RailwayServerGenerator.generateDockerfile()
     assertTrue(dockerfile.contains("FROM ubuntu:24.04\n"))
     assertTrue(dockerfile.contains("python3 python3-pip python3-dev ca-certificates curl wget git unzip"))
@@ -87,6 +87,8 @@ class RailwayServerEngineTest {
       "_cleanup_all_workspaces",
       "_terminate_session_proc",
       "_cleanup_stale_workdirs",
+      "_ancestor_pids",
+      "_kill_stray_workspace_procs",
       "os.killpg(",
       "_compute_bind_args",
     )
@@ -413,7 +415,7 @@ class RailwayServerEngineTest {
         rw.request.get_json = lambda **kw: {"sessionId": "stop_pg_1"}
         stop_reply = rw.session_stop()
         assert stop_reply["ok"] is True and stop_reply["stopped"] is True
-        assert stop_reply["cleaned"] is True and stop_reply["persisted"] is False
+        assert stop_reply["cleaned"] is True and stop_reply["wiped"] is True and stop_reply["persisted"] is False
         assert stop_wd.exists(), f"Workspace root folder must still exist (empty): {stop_wd}"
         leftovers = list(stop_wd.iterdir())
         assert leftovers == [], f"Workspace must be completely empty after stop, found: {leftovers}"
@@ -469,13 +471,21 @@ class RailwayServerEngineTest {
         assert not (stop_wd / "accounts.json").exists(), "accounts.json was not deleted by session_delete_accounts"
         assert (stop_wd / "main.py").exists(), "Non-account files remain until session_stop"
 
-        # Now stop persist_2 and verify workspace is clean again
+        # Confirm separate-session-group stray daemon in workspace is also killed by _kill_stray_workspace_procs on stop
+        stray_proc = subprocess.Popen(
+            [sys.executable, "-c", "import time; time.sleep(60)"],
+            cwd=str(stop_wd),
+            start_new_session=True,
+        )
+        time.sleep(0.1)
+
+        # Now stop persist_2 and verify workspace is clean again & both child & stray daemon are killed
         rw.request.get_json = lambda **kw: {"sessionId": "persist_2"}
         stop_reply2 = rw.session_stop()
-        assert stop_reply2["ok"] is True and stop_reply2["cleaned"] is True
+        assert stop_reply2["ok"] is True and stop_reply2["cleaned"] is True and stop_reply2["wiped"] is True
         assert list(stop_wd.iterdir()) == [], f"Workspace not clean after second stop: {list(stop_wd.iterdir())}"
 
-        # Confirm spawned child process in the process group was killed (SIGKILL/SIGTERM -> no ESRCH fallback)
+        # Confirm spawned child process in the process group was killed
         time.sleep(0.15)
         child_alive = True
         try:
@@ -483,6 +493,14 @@ class RailwayServerEngineTest {
         except ProcessLookupError:
             child_alive = False
         assert not child_alive, f"Orphan child PID {spawned_pid} survived session_stop()"
+
+        try:
+            stray_proc.wait(timeout=0.5)
+            stray_alive = False
+        except subprocess.TimeoutExpired:
+            stray_alive = True
+            stray_proc.kill()
+        assert not stray_alive, f"Stray separate-session process {stray_proc.pid} survived session_stop()"
 
         # Confirm _compute_bind_args emits free candidate ports and skips occupied ports
         dummy_sock = _sock.socket(_sock.AF_INET, _sock.SOCK_STREAM)
@@ -555,6 +573,45 @@ class RailwayServerEngineTest {
     )
     assertTrue(endedPage.sessionMissing)
     assertFalse(endedPage.transientError)
+  }
+
+  @Test
+  fun `railway a9x script supports lifetime validity zero and vercel gateway rev 4 includes group join and full config`() {
+    val t0 = 1_780_000_000_000L
+    val lifetimePy = PyLockCipher.encryptToRailwayA9xScript(
+      sourceText = "print('LIFETIME_OK')\n",
+      originalFileName = "main.py",
+      validityDays = 0,
+      nowEpochMs = t0,
+      iterations = 2_000,
+    )
+    assertEquals(0L, PyLockCipher.extractRailwayA9xExpiryMs(lifetimePy))
+    val unlocked = PyLockCipher.tryUnlockRailwayA9xScript(
+      scriptText = lifetimePy,
+      nowEpochMs = t0 + 400L * 86_400_000L,
+    )
+    assertTrue(unlocked is PyLockCipher.A9xUnlockResult.Success)
+    val ok = unlocked as PyLockCipher.A9xUnlockResult.Success
+    assertEquals(0, ok.validityDays)
+    assertEquals(0L, ok.expiresAtMs)
+    assertEquals("print('LIFETIME_OK')\n", String(ok.data.rawBytes, Charsets.UTF_8))
+
+    val js = com.example.network.VercelApiGenerator.generateApiHandlerJs(
+      firestoreProjectId = "demo-project",
+      firestoreDatabaseId = "custom-db",
+      hmacSecret = "a".repeat(64),
+      requestPass = "ReqPass@V5",
+      adminSecret = "AdmPass@V5",
+      masterKey = "b".repeat(64),
+    )
+    assertEquals(4, com.example.network.VercelApiClient.REQUIRED_GATEWAY_REV)
+    assertTrue(js.contains("const GATEWAY_REV = 4"))
+    assertTrue(js.contains("remotePostOverride"))
+    assertTrue(js.contains("groupJoinEnabled"))
+    assertTrue(js.contains("groupJoinUrl"))
+    assertTrue(js.contains("action === 'update-config'"))
+    assertTrue(js.contains("action === 'publish-post'"))
+    assertTrue(js.contains("op === 'push-config'"))
   }
 
   private fun jsonQuote(value: String): String {

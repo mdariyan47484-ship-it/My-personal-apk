@@ -667,7 +667,7 @@ object PythonRuntimeManager {
 
   fun currentSessionToken(): Long = activeSessionToken.get()
 
-  fun stopAndWaitWithWatchdog(context: Context, timeoutMs: Long = 1600L): Long {
+  fun stopAndWaitWithWatchdog(context: Context, timeoutMs: Long = 2200L): Long {
     val stoppingToken = activeSessionToken.get()
     if (stoppingToken > 0L) {
       cancelledSessionToken.set(stoppingToken)
@@ -1087,6 +1087,9 @@ object PythonRuntimeManager {
 
           if (!startRes.ok) {
             startedRemoteSid = null
+            if (activeSessionToken.get() != token || cancelledSessionToken.get() == token || cloudStopRequested.get()) {
+              return
+            }
             when {
               !startRes.updateLink.isNullOrBlank() -> {
                 _updateTelegramUrl.value = startRes.updateLink
@@ -1095,8 +1098,9 @@ object PythonRuntimeManager {
               }
               startRes.expiredError -> {
                 appendSystemLine("\u001B[38;5;196m[!] Session Failed (Expired)\u001B[0m")
+                appendSystemLine("\u001B[38;5;214m    Locked script validity expired. Re-lock file with more days or Lifetime in Admin File Lock.\u001B[0m")
                 _runnerStatus.value = RunnerStatus.ERROR
-                _statusDetail.value = "Session Failed"
+                _statusDetail.value = "Expired"
               }
               startRes.authError -> {
                 VipAndPresenceRepository.invalidateRamVaultSecretCache()
@@ -1285,8 +1289,8 @@ object PythonRuntimeManager {
           fresh
         }
         if (emitLog && logOnClean) {
-          val suffix = if (outcome.cleaned) " & server workspace cleared" else ""
-          appendSystemLine("\u001B[38;5;46m[✔] Server process stopped$suffix.\u001B[0m")
+          val suffix = if (outcome.cleaned) ", all processes killed & server workspace cleared" else ""
+          appendSystemLine("\u001B[38;5;46m[✔] Server stopped$suffix.\u001B[0m")
         }
       }
     } finally {

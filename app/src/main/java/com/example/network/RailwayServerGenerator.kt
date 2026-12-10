@@ -14,7 +14,7 @@ object RailwayServerGenerator {
   const val FILE_SERVER_PY = "railway_server.py"
   const val FILE_REQUIREMENTS = "requirements.txt"
   const val FILE_DOCKERFILE = "Dockerfile"
-  const val SERVER_REV = 16
+  const val SERVER_REV = 17
 
   private const val B64_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
 
@@ -774,6 +774,72 @@ def _cleanup_stale_workdirs(active_wds=None):
         pass
 
 
+def _ancestor_pids():
+    anc = set()
+    cur = os.getpid()
+    for _ in range(32):
+        if cur <= 1 or cur in anc:
+            break
+        anc.add(cur)
+        try:
+            st = Path(f"/proc/{cur}/stat").read_text(encoding="utf-8", errors="ignore")
+            rp = st.rfind(")")
+            ppid = int(st[rp + 2 :].split()[1]) if rp != -1 else 0
+            cur = ppid
+        except Exception:
+            break
+    anc.add(1)
+    anc.add(os.getpid())
+    return anc
+
+
+def _kill_stray_workspace_procs(ws_roots=None):
+    roots = []
+    for r in (ws_roots or [_get_persistent_workdir(), Path("/data/runner"), Path("/srv/runner"), Path(tempfile.gettempdir()) / "ariyan_"]):
+        s = str(r).rstrip("/")
+        if s and s != "/":
+            roots.append(s)
+    protected = _ancestor_pids()
+    try:
+        proc_dir = Path("/proc")
+        if not proc_dir.is_dir():
+            return
+        for ent in proc_dir.iterdir():
+            if not ent.name.isdigit():
+                continue
+            pid = int(ent.name)
+            if pid <= 1 or pid in protected:
+                continue
+            matched = False
+            try:
+                cwd_str = os.readlink(str(ent / "cwd"))
+                if any(cwd_str.startswith(rt) for rt in roots):
+                    matched = True
+            except Exception:
+                pass
+            if not matched:
+                try:
+                    cmd_str = (ent / "cmdline").read_bytes().replace(b"\x00", b" ").decode("utf-8", errors="ignore")
+                    if any(rt in cmd_str for rt in roots):
+                        matched = True
+                except Exception:
+                    pass
+            if not matched:
+                try:
+                    env_str = (ent / "environ").read_bytes().decode("utf-8", errors="ignore")
+                    if "ARIYAN_WORKSPACE_DIR=" in env_str and any(rt in env_str for rt in roots):
+                        matched = True
+                except Exception:
+                    pass
+            if matched:
+                try:
+                    os.kill(pid, signal.SIGKILL)
+                except Exception:
+                    pass
+    except Exception:
+        pass
+
+
 def _cleanup_all_workspaces(active_wds=None) -> bool:
     keep = {str(Path(x).resolve()) for x in (active_wds or []) if x}
     candidates = [
@@ -1331,6 +1397,7 @@ def session_start():
                 pth.join(timeout=1.5)
         except Exception:
             pass
+    _kill_stray_workspace_procs([workdir, Path("/data/runner/workspace"), Path("/srv/runner/workspace")])
     _cleanup_stale_workdirs(active_wds)
     _wipe_dir_contents(workdir)
 
@@ -1652,19 +1719,15 @@ def session_stop():
     sid = str((request.get_json(silent=True) or {}).get("sessionId", "")).strip()
     targets = []
     with _SESSIONS_LOCK:
-        if sid:
-            s = _SESSIONS.pop(sid, None)
-            if s is not None:
-                targets.append(s)
-            _ENDED_SESSIONS.add(sid)
-        else:
-            for k in list(_SESSIONS.keys()):
+        for k in list(_SESSIONS.keys()):
+            if not sid or k == sid or _SESSIONS[k].get("workdir") == _get_persistent_workdir():
                 s = _SESSIONS.pop(k, None)
                 if s is not None:
                     targets.append(s)
                 _ENDED_SESSIONS.add(k)
+        if sid:
+            _ENDED_SESSIONS.add(sid)
         remaining_wds = [s.get("workdir") for s in _SESSIONS.values() if s.get("running") and s.get("workdir")]
-    cleaned = True
     for sess in targets:
         with sess["lock"]:
             sess["stopRequested"] = True
@@ -1677,12 +1740,20 @@ def session_stop():
         th = sess.get("thread")
         if th is not None and th.is_alive() and th is not threading.current_thread():
             th.join(timeout=1.5)
+    if not remaining_wds:
+        _kill_stray_workspace_procs([
+            _get_persistent_workdir(),
+            Path("/data/runner/workspace"),
+            Path("/srv/runner/workspace"),
+            Path(tempfile.gettempdir()) / "ariyan_",
+        ])
+        time.sleep(0.06)
     cleaned = _cleanup_all_workspaces(remaining_wds)
     try:
         _get_persistent_workdir().mkdir(parents=True, exist_ok=True)
     except Exception:
         pass
-    return jsonify({"ok": True, "stopped": True, "cleaned": bool(cleaned), "persisted": False})
+    return jsonify({"ok": True, "stopped": True, "cleaned": bool(cleaned), "wiped": True, "persisted": False})
 
 
 @app.get("/tunnel/poll")

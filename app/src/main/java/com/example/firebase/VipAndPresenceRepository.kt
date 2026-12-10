@@ -2147,9 +2147,9 @@ class VipAndPresenceRepository private constructor(
       appendAdminOpIfNeeded(batch, "PUBLISH_POST", payload)
       batch.set(db.collection(COL_APP_POSTS).document("vip_free"), payload)
       batch.commit().await()
-      vaultStore.saveVipFreePost(
-        VipFreePostRecord(enabled = enabled, title = cleanTitle, content = cleanContent, linkUrl = cleanUrl),
-      )
+      val savedPost = VipFreePostRecord(enabled = enabled, title = cleanTitle, content = cleanContent, linkUrl = cleanUrl)
+      vaultStore.saveVipFreePost(savedPost)
+      pushVercelConfigBestEffort(loadCachedGlobalConfig(), savedPost)
       Result.success(Unit)
     } catch (e: CancellationException) {
       throw e
@@ -2507,6 +2507,12 @@ class VipAndPresenceRepository private constructor(
         IllegalArgumentException("Channel URL must start with https:// or http://."),
       )
     }
+    val cleanGroupJoinUrl = sanitizeHttpUrl(config.groupJoinUrl)
+    if (config.groupJoinUrl.isNotBlank() && cleanGroupJoinUrl.isBlank()) {
+      return Result.failure(
+        IllegalArgumentException("Group Join URL must start with https:// or http://."),
+      )
+    }
     val validAccents = setOf("GOLD", "CYAN", "EMERALD", "CRIMSON")
     val safeAccent = config.bannerAccent.uppercase().takeIf { it in validAccents } ?: "GOLD"
     val safeNotifAccent = config.notifAccent.uppercase().takeIf { it in validAccents } ?: "CYAN"
@@ -2541,6 +2547,9 @@ class VipAndPresenceRepository private constructor(
       notifTitle = config.notifTitle.trim().take(80),
       notifMessage = config.notifMessage.trim().take(300),
       notifAccent = safeNotifAccent,
+      groupJoinTitle = config.groupJoinTitle.trim().ifBlank { "Join Official Group" }.take(60),
+      groupJoinMessage = config.groupJoinMessage.trim().take(240),
+      groupJoinUrl = cleanGroupJoinUrl,
       forceUpdateUrl = cleanUpdateUrl,
       supportUrl = cleanSupportUrl,
       channelUrl = cleanChannelUrl,
@@ -2576,33 +2585,38 @@ class VipAndPresenceRepository private constructor(
       batch.set(db.collection(COL_APP_CONFIG).document("global"), payload)
       batch.commit().await()
       vaultStore.saveGlobalConfig(normalizedConfig)
-      try {
-        val effUrl = resolveEffectiveVercelEndpoint(normalizedConfig)
-        val effPins = resolveEffectiveVercelPins(normalizedConfig, effUrl)
-        val builtin = resolveBuiltinGatewayCredentials()
-        val effHmac = normalizedConfig.vercelHmacKey.ifBlank { builtin?.hmacSecret.orEmpty() }
-        val draftAdmin = vaultStore.loadAdminVercelDraft(computeDeviceShieldId(appContext))?.adminSecret.orEmpty()
-        val effAdmin = draftAdmin.ifBlank { builtin?.adminSecret.orEmpty() }
-        if (effUrl.isNotBlank() && effHmac.isNotBlank() && effAdmin.isNotBlank()) {
-          VercelApiClient.pushRemoteNotificationConfig(
-            rawUrl = effUrl,
-            certPinsCsv = effPins,
-            hmacSecret = effHmac,
-            adminSecret = effAdmin,
-            notifEnabled = normalizedConfig.notifEnabled,
-            notifTitle = normalizedConfig.notifTitle,
-            notifMessage = normalizedConfig.notifMessage,
-            notifAccent = normalizedConfig.notifAccent,
-          )
-        }
-      } catch (_: Exception) {
-      }
+      pushVercelConfigBestEffort(normalizedConfig, loadCachedVipFreePost())
       Result.success(Unit)
     } catch (e: CancellationException) {
       throw e
     } catch (e: Exception) {
       handleFirestoreError(e, OperationType.WRITE, docPath)
       Result.failure(e)
+    }
+  }
+
+  private suspend fun pushVercelConfigBestEffort(
+    config: GlobalAppConfigRecord,
+    post: VipFreePostRecord?,
+  ) {
+    try {
+      val effUrl = resolveEffectiveVercelEndpoint(config)
+      val effPins = resolveEffectiveVercelPins(config, effUrl)
+      val builtin = resolveBuiltinGatewayCredentials()
+      val effHmac = config.vercelHmacKey.ifBlank { builtin?.hmacSecret.orEmpty() }
+      val draftAdmin = vaultStore.loadAdminVercelDraft(computeDeviceShieldId(appContext))?.adminSecret.orEmpty()
+      val effAdmin = draftAdmin.ifBlank { builtin?.adminSecret.orEmpty() }
+      if (effUrl.isNotBlank() && effHmac.isNotBlank() && effAdmin.isNotBlank()) {
+        VercelApiClient.pushFullAdminConfig(
+          rawUrl = effUrl,
+          certPinsCsv = effPins,
+          hmacSecret = effHmac,
+          adminSecret = effAdmin,
+          config = config,
+          post = post,
+        )
+      }
+    } catch (_: Exception) {
     }
   }
 
@@ -2627,6 +2641,10 @@ class VipAndPresenceRepository private constructor(
         "notifTitle" to normalizedConfig.notifTitle,
         "notifMessage" to normalizedConfig.notifMessage,
         "notifAccent" to normalizedConfig.notifAccent,
+        "groupJoinEnabled" to normalizedConfig.groupJoinEnabled,
+        "groupJoinTitle" to normalizedConfig.groupJoinTitle,
+        "groupJoinMessage" to normalizedConfig.groupJoinMessage,
+        "groupJoinUrl" to normalizedConfig.groupJoinUrl,
         "forceUpdateUrl" to normalizedConfig.forceUpdateUrl,
         "supportUrl" to normalizedConfig.supportUrl,
         "channelUrl" to normalizedConfig.channelUrl,
@@ -2931,8 +2949,13 @@ class VipAndPresenceRepository private constructor(
     )
 
     val useBuiltin = builtin != null &&
-      (localDraft == null || localDraft.usingBuiltinPassport) &&
-      matchesBuiltinRemote
+      matchesBuiltinRemote &&
+      (
+        localDraft == null ||
+          localDraft.usingBuiltinPassport ||
+          localDraft.hmacSecret.isBlank() ||
+          (localDraft.hmacSecret == builtin.hmacSecret && localDraft.requestPass == builtin.requestPass)
+        )
 
     val merged = if (useBuiltin && builtin != null) {
       VercelAdminSecrets(
@@ -3065,10 +3088,16 @@ class VipAndPresenceRepository private constructor(
       // If Vercel API is verified & adminSecret available, seal secrets using Vercel server-only ARIYAN_VAULT_MASTER_KEY
       var sealedByVercel = false
       var vercelSealedBlob = ""
-      val resolvedAdminSecret = vercelAdminSecret.trim().ifBlank { loadVercelAdminSecrets().adminSecret }
+      val builtin = resolveBuiltinGatewayCredentials()
+      val resolvedAdminSecret = vercelAdminSecret.trim()
+        .ifBlank { loadVercelAdminSecrets().adminSecret }
+        .ifBlank { builtin?.adminSecret.orEmpty() }
       val effectiveVercelUrl = currentConfig.vercelApiUrl.ifBlank { latestCfg.vercelApiUrl }
+        .ifBlank { resolveEffectiveVercelEndpoint(latestCfg) }
       val effectiveVercelPins = currentConfig.vercelCertPins.ifBlank { latestCfg.vercelCertPins }
+        .ifBlank { resolveEffectiveVercelPins(latestCfg, effectiveVercelUrl) }
       val effectiveVercelHmac = currentConfig.vercelHmacKey.ifBlank { latestCfg.vercelHmacKey }
+        .ifBlank { builtin?.hmacSecret.orEmpty() }
       if (effectiveVercelUrl.isNotBlank() && effectiveVercelHmac.isNotBlank() && resolvedAdminSecret.isNotBlank()) {
         val sealRes = VercelApiClient.sealVaultViaVercel(
           rawUrl = effectiveVercelUrl,

@@ -284,8 +284,8 @@ class SecurityHardeningRobolectricTest {
       masterKey = masterKey,
     )
     assertTrue(js.contains("const MIN_VERSION_CODE = 5"))
-    assertTrue(js.contains("const GATEWAY_REV = 3"))
-    assertEquals(3, VercelApiClient.REQUIRED_GATEWAY_REV)
+    assertTrue(js.contains("const GATEWAY_REV = 4"))
+    assertEquals(4, VercelApiClient.REQUIRED_GATEWAY_REV)
     assertTrue(js.contains("v5_blocked_devices"))
     assertTrue(js.contains("v5_vip_keys"))
     assertTrue(js.contains("v5_app_users"))
@@ -1110,6 +1110,9 @@ class SecurityHardeningRobolectricTest {
           put("minAppVersionCode", 5)
           put("maxTerminalLines", 150)
           put("autoClearTopLogs", false)
+          put("groupJoinEnabled", true)
+          put("groupJoinTitle", "Join Telegram")
+          put("groupJoinUrl", "https://t.me/ariyanglory")
         },
       )
       put(
@@ -1128,7 +1131,7 @@ class SecurityHardeningRobolectricTest {
       .joinToString("") { "%02x".format(it) }
     val sig = Mac.getInstance("HmacSHA256").apply {
       init(SecretKeySpec(hmac.toByteArray(Charsets.UTF_8), "HmacSHA256"))
-    }.doFinal("V5_SYNC|3|$serverTs|$nonce|$rawHash".toByteArray(Charsets.UTF_8))
+    }.doFinal("V5_SYNC|4|$serverTs|$nonce|$rawHash".toByteArray(Charsets.UTF_8))
       .joinToString("") { "%02x".format(it) }
 
     val validRespJson = org.json.JSONObject().apply {
@@ -1138,7 +1141,7 @@ class SecurityHardeningRobolectricTest {
     val parsed = VercelApiClient.parseSignedAppSync(
       json = validRespJson,
       hmacSecret = hmac,
-      gatewayRev = 3,
+      gatewayRev = 4,
       serverTs = serverTs,
       nonce = nonce,
     )
@@ -1148,6 +1151,9 @@ class SecurityHardeningRobolectricTest {
     assertEquals("ARIYAN TEST", cfg.appTitleOverride)
     assertEquals(150, cfg.maxTerminalLines)
     assertFalse(cfg.autoClearTopLogs)
+    assertTrue(cfg.groupJoinEnabled)
+    assertEquals("Join Telegram", cfg.groupJoinTitle)
+    assertEquals("https://t.me/ariyanglory", cfg.groupJoinUrl)
     assertTrue(post.enabled)
     assertEquals("Notice Title", post.title)
     assertEquals("Hello Free & VIP", post.content)

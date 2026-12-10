@@ -104,7 +104,7 @@ data class VercelPanelTelemetry(
 
 object VercelApiClient {
 
-  const val REQUIRED_GATEWAY_REV = 3
+  const val REQUIRED_GATEWAY_REV = 4
   private const val MIN_SUPPORTED_VERSION_CODE = 5
   private const val GCM_IV_LEN = 12
   private const val GCM_TAG_BITS = 128
@@ -320,6 +320,10 @@ object VercelApiClient {
           notifTitle = c.optString("notifTitle", ""),
           notifMessage = c.optString("notifMessage", ""),
           notifAccent = c.optString("notifAccent", "CYAN"),
+          groupJoinEnabled = c.optBoolean("groupJoinEnabled", false),
+          groupJoinTitle = c.optString("groupJoinTitle", "Join Official Group"),
+          groupJoinMessage = c.optString("groupJoinMessage", ""),
+          groupJoinUrl = c.optString("groupJoinUrl", ""),
           forceUpdateUrl = c.optString("forceUpdateUrl", ""),
           supportUrl = c.optString("supportUrl", ""),
           channelUrl = c.optString("channelUrl", ""),
@@ -1236,15 +1240,13 @@ object VercelApiClient {
     }
   }
 
-  suspend fun pushRemoteNotificationConfig(
+  suspend fun pushFullAdminConfig(
     rawUrl: String,
     certPinsCsv: String,
     hmacSecret: String,
     adminSecret: String,
-    notifEnabled: Boolean,
-    notifTitle: String,
-    notifMessage: String,
-    notifAccent: String,
+    config: GlobalAppConfigRecord,
+    post: VipFreePostRecord? = null,
   ): Boolean = withContext(Dispatchers.IO) {
     val endpoint = normalizeVercelEndpoint(rawUrl)
     val cleanHmac = hmacSecret.trim()
@@ -1259,16 +1261,79 @@ object VercelApiClient {
     val canonical = "V5_PUSH_CFG|$ts|$nonce|$adminDigest"
     val sig = hmacSha256Hex(cleanHmac, canonical)
 
+    val cfgJson = JSONObject().apply {
+      put("maintenanceMode", config.maintenanceMode)
+      put("maintenanceMessage", config.maintenanceMessage.trim().take(200))
+      put("vipOnlyLaunch", config.vipOnlyLaunch)
+      put("terminalInputLocked", config.terminalInputLocked)
+      put("blockNewRedemptions", config.blockNewRedemptions)
+      put("allowDismissUpdate", config.allowDismissUpdate)
+      put("forceUpdateTitle", config.forceUpdateTitle.trim().take(80))
+      put("announcement", config.announcement.trim().take(300))
+      put("bannerAccent", config.bannerAccent.trim().uppercase().ifBlank { "GOLD" })
+      put("notifEnabled", config.notifEnabled)
+      put("notifTitle", config.notifTitle.trim().take(100))
+      put("notifMessage", config.notifMessage.trim().take(400))
+      put("notifAccent", config.notifAccent.trim().uppercase().ifBlank { "CYAN" })
+      put("groupJoinEnabled", config.groupJoinEnabled)
+      put("groupJoinTitle", config.groupJoinTitle.trim().ifBlank { "Join Official Group" }.take(60))
+      put("groupJoinMessage", config.groupJoinMessage.trim().take(240))
+      put("groupJoinUrl", config.groupJoinUrl.trim().take(500))
+      put("forceUpdateUrl", config.forceUpdateUrl.trim().take(500))
+      put("supportUrl", config.supportUrl.trim().take(500))
+      put("channelUrl", config.channelUrl.trim().take(500))
+      put("appTitleOverride", config.appTitleOverride.trim().take(40))
+      put("appSubtitleOverride", config.appSubtitleOverride.trim().take(60))
+      put("terminalFontSizeSp", config.terminalFontSizeSp.coerceIn(8, 16))
+      put("maxTerminalLines", config.maxTerminalLines.coerceIn(60, 2000))
+      put("autoClearTopLogs", config.autoClearTopLogs)
+      put("terminalLineSpacing", config.terminalLineSpacing)
+      put("showLineNumbers", config.showLineNumbers)
+      put("terminalWordWrap", config.terminalWordWrap)
+      put("showCopyLogBtn", config.showCopyLogBtn)
+      put("confirmDeleteAccount", config.confirmDeleteAccount)
+      put("lightingMode", config.lightingMode)
+      put("vipWingsEnabled", config.vipWingsEnabled)
+      put("vipWelcomeNote", config.vipWelcomeNote.trim().take(160))
+      put("macro1Label", config.macro1Label.trim().ifBlank { "Input 1" }.take(24))
+      put("macro1Command", config.macro1Command.trim().ifBlank { "1" }.take(64))
+      put("macro2Label", config.macro2Label.trim().ifBlank { "Input 2" }.take(24))
+      put("macro2Command", config.macro2Command.trim().ifBlank { "2" }.take(64))
+      put("showLiveCounter", config.showLiveCounter)
+      put("allowFloatingWindow", config.allowFloatingWindow)
+      put("showQuickMacros", config.showQuickMacros)
+      put("showDeleteAccountBtn", config.showDeleteAccountBtn)
+      put("autoScrollTerminal", config.autoScrollTerminal)
+      put("autoClearOnRestart", config.autoClearOnRestart)
+      put("compactHeaderMode", config.compactHeaderMode)
+      put("pinnedCertHashes", config.pinnedCertHashes)
+      put("freeVaultVersion", config.freeVaultVersion)
+      put("vipVaultVersion", config.vipVaultVersion)
+      put("minAppVersionCode", config.minAppVersionCode.coerceAtLeast(MIN_SUPPORTED_VERSION_CODE))
+    }
+
     val bodyJson = JSONObject().apply {
       put("op", "push-config")
       put("ts", ts)
       put("nonce", nonce)
       put("versionCode", MIN_SUPPORTED_VERSION_CODE)
       put("adminDigest", adminDigest)
-      put("notifEnabled", notifEnabled)
-      put("notifTitle", notifTitle.trim().take(100))
-      put("notifMessage", notifMessage.trim().take(400))
-      put("notifAccent", notifAccent.trim().uppercase().ifBlank { "CYAN" })
+      put("notifEnabled", config.notifEnabled)
+      put("notifTitle", config.notifTitle.trim().take(100))
+      put("notifMessage", config.notifMessage.trim().take(400))
+      put("notifAccent", config.notifAccent.trim().uppercase().ifBlank { "CYAN" })
+      put("config", cfgJson)
+      if (post != null) {
+        put(
+          "post",
+          JSONObject().apply {
+            put("enabled", post.enabled)
+            put("title", post.title.trim().ifBlank { "vip key free" }.take(100))
+            put("content", post.content.trim().take(1000))
+            put("linkUrl", post.linkUrl.trim().take(500))
+          },
+        )
+      }
     }.toString()
 
     return@withContext try {
@@ -1286,5 +1351,30 @@ object VercelApiClient {
     } catch (_: Throwable) {
       false
     }
+  }
+
+  suspend fun pushRemoteNotificationConfig(
+    rawUrl: String,
+    certPinsCsv: String,
+    hmacSecret: String,
+    adminSecret: String,
+    notifEnabled: Boolean,
+    notifTitle: String,
+    notifMessage: String,
+    notifAccent: String,
+  ): Boolean {
+    return pushFullAdminConfig(
+      rawUrl = rawUrl,
+      certPinsCsv = certPinsCsv,
+      hmacSecret = hmacSecret,
+      adminSecret = adminSecret,
+      config = GlobalAppConfigRecord(
+        notifEnabled = notifEnabled,
+        notifTitle = notifTitle,
+        notifMessage = notifMessage,
+        notifAccent = notifAccent,
+      ),
+      post = null,
+    )
   }
 }

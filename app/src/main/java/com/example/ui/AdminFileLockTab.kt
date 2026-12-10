@@ -46,8 +46,6 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -71,17 +69,19 @@ internal fun AdminFileLockTab(
   onShowNotice: (String) -> Unit,
 ) {
   val context = LocalContext.current
-  var selectedMode by remember { mutableStateOf(PyLockPasswordMode.APP_EXCLUSIVE) }
   var useRailwayPyShield by remember { mutableStateOf(true) }
-  var customPass by remember { mutableStateOf("") }
-  var showCustomPass by remember { mutableStateOf(false) }
-  var keepExactName by remember { mutableStateOf(false) }
-  var validityDaysInput by remember { mutableStateOf("1") }
-  val parsedValidityDays = (validityDaysInput.trim().toIntOrNull() ?: 1).coerceIn(1, 3650)
-  val effectiveMode = if (selectedMode == PyLockPasswordMode.APP_EXCLUSIVE && pyLockState.isPythonFile && useRailwayPyShield) {
+  var validityDaysInput by remember { mutableStateOf("30") }
+  val rawParsedDays = validityDaysInput.trim().toIntOrNull()
+  val parsedValidityDays = when {
+    rawParsedDays == null -> 30
+    rawParsedDays <= 0 -> 0
+    else -> rawParsedDays.coerceIn(1, 3650)
+  }
+  val validityBadge = if (parsedValidityDays <= 0) "Lifetime" else "${parsedValidityDays}d"
+  val effectiveMode = if (pyLockState.isPythonFile && useRailwayPyShield) {
     PyLockPasswordMode.RAILWAY_A9X_SHIELD
   } else {
-    selectedMode
+    PyLockPasswordMode.APP_EXCLUSIVE
   }
 
   val filePickerLauncher = rememberLauncherForActivityResult(
@@ -148,7 +148,7 @@ internal fun AdminFileLockTab(
               modifier = Modifier.size(18.dp),
             )
             Text(
-              text = "Universal File Locker & Unlocker",
+              text = "App-Only Hidden Encryption",
               style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
               color = RoyalGold,
               maxLines = 1,
@@ -156,24 +156,24 @@ internal fun AdminFileLockTab(
             )
           }
           Surface(
-            color = ElectricCyan.copy(alpha = 0.16f),
+            color = NeonEmerald.copy(alpha = 0.16f),
             shape = RoundedCornerShape(999.dp),
-            border = BorderStroke(0.8.dp, ElectricCyan.copy(alpha = 0.6f)),
+            border = BorderStroke(0.8.dp, NeonEmerald.copy(alpha = 0.6f)),
           ) {
             Text(
-              text = "AES-GCM + PYLOCK",
+              text = "HIDDEN SHIELD",
               style = MaterialTheme.typography.labelSmall.copy(
                 fontSize = 8.5.sp,
                 fontWeight = FontWeight.ExtraBold,
               ),
-              color = ElectricCyan,
+              color = NeonEmerald,
               modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
             )
           }
         }
 
         Text(
-          text = "Upload any file (.py, .zip, config, binary up to 10 MB) and lock it with App-Only (No Pass) or Custom Key encryption.",
+          text = "Lock .py scripts or any file with the built-in hidden app key — only ARIYAN GLORY PRO can decrypt & run them.",
           style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -200,18 +200,18 @@ internal fun AdminFileLockTab(
             ) {
               Icon(
                 imageVector = AppIcons.OpenInNew,
-                contentDescription = "Upload any file",
+                contentDescription = "Upload file",
                 tint = ElectricCyan,
                 modifier = Modifier.size(24.dp),
               )
               Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                  text = "Upload Any File to Lock or Unlock",
+                  text = "Upload File to Lock or Unlock",
                   style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                   color = ElectricCyan,
                 )
                 Text(
-                  text = "Supports .py scripts, .zip archives, configs & any binary (max 10 MB)",
+                  text = "Supports .py scripts, .A9X vaults & any binary (max 10 MB)",
                   style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
                   color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -298,294 +298,165 @@ internal fun AdminFileLockTab(
           }
         }
 
-        Row(
+        Surface(
+          color = Color(0xFF00E5A3).copy(alpha = 0.11f),
+          shape = RoundedCornerShape(12.dp),
+          border = BorderStroke(1.dp, Color(0xFF00E5A3).copy(alpha = 0.55f)),
           modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-          listOf(
-            Triple(PyLockPasswordMode.APP_EXCLUSIVE, "App-Only (No Pass)", Color(0xFF00E5A3)) to "admin_file_lock_mode_app_only",
-            Triple(PyLockPasswordMode.CUSTOM, "Custom Key", NeonEmerald) to "admin_file_lock_mode_custom",
-          ).forEach { (item, tag) ->
-            val (mode, label, accent) = item
-            val selected = selectedMode == mode
-            Surface(
-              onClick = {
-                selectedMode = mode
-                onClearMessages()
-              },
-              shape = RoundedCornerShape(999.dp),
-              color = if (selected) accent.copy(alpha = 0.24f) else MaterialTheme.colorScheme.surface,
-              border = BorderStroke(
-                1.dp,
-                if (selected) accent else MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
-              ),
-              modifier = Modifier
-                .weight(1f)
-                .height(48.dp)
-                .testTag(tag),
-            ) {
-              Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center,
-                modifier = Modifier.padding(horizontal = 8.dp),
-              ) {
-                Text(
-                  text = label,
-                  style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 11.sp,
-                    fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold,
-                  ),
-                  color = if (selected) accent else MaterialTheme.colorScheme.onSurfaceVariant,
-                  maxLines = 1,
-                  overflow = TextOverflow.Ellipsis,
-                )
-              }
-            }
-          }
-        }
-
-        if (selectedMode == PyLockPasswordMode.CUSTOM) {
-          OutlinedTextField(
-            value = customPass,
-            onValueChange = {
-              customPass = it
-              onClearMessages()
-            },
-            singleLine = true,
-            enabled = !pyLockState.isProcessing,
-            label = { Text("Custom Lock/Unlock Password (4+ chars)", fontSize = 11.5.sp) },
-            visualTransformation = if (showCustomPass) VisualTransformation.None else PasswordVisualTransformation(),
-            trailingIcon = {
-              IconButton(onClick = { showCustomPass = !showCustomPass }) {
-                Icon(
-                  imageVector = if (showCustomPass) AppIcons.VisibilityOff else AppIcons.Visibility,
-                  contentDescription = "Toggle custom file lock password",
-                )
-              }
-            },
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
-            textStyle = TextStyle(fontFamily = JetBrainsMonoFamily, fontSize = 12.5.sp),
-            shape = RoundedCornerShape(12.dp),
+          Column(
             modifier = Modifier
               .fillMaxWidth()
-              .testTag("admin_file_lock_custom_pass_input"),
-          )
-        } else {
-          Surface(
-            color = Color(0xFF00E5A3).copy(alpha = 0.11f),
-            shape = RoundedCornerShape(12.dp),
-            border = BorderStroke(1.dp, Color(0xFF00E5A3).copy(alpha = 0.55f)),
-            modifier = Modifier.fillMaxWidth(),
+              .padding(horizontal = 11.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
           ) {
-            Column(
-              modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 11.dp, vertical = 9.dp),
-              verticalArrangement = Arrangement.spacedBy(8.dp),
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+              Icon(
+                imageVector = Icons.Default.Lock,
+                contentDescription = null,
+                tint = Color(0xFF00E5A3),
+                modifier = Modifier.size(18.dp),
+              )
+              Text(
+                text = "App-Only Hidden Shield Active — encrypted automatically with the app's hidden master key.",
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp, lineHeight = 14.sp),
+                color = Color(0xFFA7F3D0),
+                modifier = Modifier.weight(1f),
+              )
+            }
+
+            if (pyLockState.isPythonFile && !pyLockState.isAlreadyLockedFile) {
               Row(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
               ) {
-                Icon(
-                  imageVector = Icons.Default.Lock,
-                  contentDescription = null,
-                  tint = Color(0xFF00E5A3),
-                  modifier = Modifier.size(18.dp),
-                )
-                Text(
-                  text = if (pyLockState.isPythonFile && useRailwayPyShield) {
-                    "App-Only (.py): Protects your Python script so it runs exclusively inside ARIYAN GLORY PRO and locks out unauthorized environments."
-                  } else {
-                    "App-Only Vault (.A9X): Turns any file into an unreadable opaque .A9X binary bound to the app — expires automatically with 'Session Failed' after the selected day limit."
-                  },
-                  style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp, lineHeight = 14.sp),
-                  color = Color(0xFFA7F3D0),
-                  modifier = Modifier.weight(1f),
-                )
-              }
-
-              if (pyLockState.isPythonFile && !pyLockState.isAlreadyLockedFile) {
-                Row(
-                  modifier = Modifier.fillMaxWidth(),
-                  horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                  Surface(
-                    onClick = {
-                      useRailwayPyShield = true
-                      onClearMessages()
-                    },
-                    shape = RoundedCornerShape(999.dp),
-                    color = if (useRailwayPyShield) ElectricCyan.copy(alpha = 0.22f) else MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(
-                      1.dp,
-                      if (useRailwayPyShield) ElectricCyan else MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
-                    ),
-                    modifier = Modifier
-                      .weight(1f)
-                      .height(48.dp)
-                      .testTag("admin_a9x_format_railway_py"),
-                  ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-                      Text(
-                        text = "App-Only (.py)",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                          fontSize = 10.5.sp,
-                          fontWeight = if (useRailwayPyShield) FontWeight.ExtraBold else FontWeight.SemiBold,
-                        ),
-                        color = if (useRailwayPyShield) ElectricCyan else MaterialTheme.colorScheme.onSurfaceVariant,
-                      )
-                    }
-                  }
-                  Surface(
-                    onClick = {
-                      useRailwayPyShield = false
-                      onClearMessages()
-                    },
-                    shape = RoundedCornerShape(999.dp),
-                    color = if (!useRailwayPyShield) RoyalGold.copy(alpha = 0.22f) else MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(
-                      1.dp,
-                      if (!useRailwayPyShield) RoyalGold else MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
-                    ),
-                    modifier = Modifier
-                      .weight(1f)
-                      .height(48.dp)
-                      .testTag("admin_a9x_format_binary"),
-                  ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-                      Text(
-                        text = "Vault Binary (.A9X)",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                          fontSize = 10.5.sp,
-                          fontWeight = if (!useRailwayPyShield) FontWeight.ExtraBold else FontWeight.SemiBold,
-                        ),
-                        color = if (!useRailwayPyShield) RoyalGold else MaterialTheme.colorScheme.onSurfaceVariant,
-                      )
-                    }
-                  }
-                }
-              }
-
-              if (!pyLockState.isAlreadyLockedFile) {
-                Text(
-                  text = "Validity Duration (Default: 1 Day)",
-                  style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 10.5.sp,
-                    fontWeight = FontWeight.Bold,
-                  ),
-                  color = Color(0xFF00E5A3),
-                )
-                Row(
-                  modifier = Modifier.fillMaxWidth(),
-                  horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                  listOf(1 to "1d", 3 to "3d", 7 to "7d", 30 to "30d").forEach { (days, label) ->
-                    val active = parsedValidityDays == days
-                    Surface(
-                      onClick = {
-                        validityDaysInput = days.toString()
-                        onClearMessages()
-                      },
-                      shape = RoundedCornerShape(999.dp),
-                      color = if (active) Color(0xFF00E5A3).copy(alpha = 0.25f) else MaterialTheme.colorScheme.surface,
-                      border = BorderStroke(
-                        1.dp,
-                        if (active) Color(0xFF00E5A3) else MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
-                      ),
-                      modifier = Modifier
-                        .weight(1f)
-                        .height(38.dp)
-                        .testTag("admin_a9x_days_chip_$days"),
-                    ) {
-                      Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center,
-                      ) {
-                        Text(
-                          text = label,
-                          style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 11.sp,
-                            fontWeight = if (active) FontWeight.ExtraBold else FontWeight.SemiBold,
-                          ),
-                          color = if (active) Color(0xFF00E5A3) else MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                      }
-                    }
-                  }
-                }
-                OutlinedTextField(
-                  value = validityDaysInput,
-                  onValueChange = { raw ->
-                    val digitsOnly = raw.filter { it.isDigit() }.take(4)
-                    validityDaysInput = digitsOnly
+                Surface(
+                  onClick = {
+                    useRailwayPyShield = true
                     onClearMessages()
                   },
-                  singleLine = true,
-                  enabled = !pyLockState.isProcessing,
-                  label = { Text("Custom Validity (Days, min 1)", fontSize = 11.sp) },
-                  keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
-                  textStyle = TextStyle(fontFamily = JetBrainsMonoFamily, fontSize = 12.5.sp),
-                  shape = RoundedCornerShape(10.dp),
+                  shape = RoundedCornerShape(999.dp),
+                  color = if (useRailwayPyShield) ElectricCyan.copy(alpha = 0.22f) else MaterialTheme.colorScheme.surface,
+                  border = BorderStroke(
+                    1.dp,
+                    if (useRailwayPyShield) ElectricCyan else MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
+                  ),
                   modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("admin_a9x_validity_days_input"),
-                )
-              }
-            }
-          }
-        }
-
-        if (!pyLockState.isAlreadyLockedFile) {
-          Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-          ) {
-            Surface(
-              onClick = { keepExactName = true },
-              shape = RoundedCornerShape(999.dp),
-              color = if (keepExactName) ElectricCyan.copy(alpha = 0.18f) else MaterialTheme.colorScheme.surface,
-              border = BorderStroke(
-                1.dp,
-                if (keepExactName) ElectricCyan else MaterialTheme.colorScheme.outline.copy(alpha = 0.3f),
-              ),
-              modifier = Modifier
-                .weight(1f)
-                .height(38.dp),
-            ) {
-              Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-                Text(
-                  text = "Keep Exact Filename",
-                  style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold),
-                  color = if (keepExactName) ElectricCyan else MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-              }
-            }
-            Surface(
-              onClick = { keepExactName = false },
-              shape = RoundedCornerShape(999.dp),
-              color = if (!keepExactName) RoyalGold.copy(alpha = 0.18f) else MaterialTheme.colorScheme.surface,
-              border = BorderStroke(
-                1.dp,
-                if (!keepExactName) RoyalGold else MaterialTheme.colorScheme.outline.copy(alpha = 0.3f),
-              ),
-              modifier = Modifier
-                .weight(1f)
-                .height(38.dp),
-            ) {
-              Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-                Text(
-                  text = when {
-                    effectiveMode == PyLockPasswordMode.RAILWAY_A9X_SHIELD -> "Prefix protected_"
-                    effectiveMode == PyLockPasswordMode.APP_EXCLUSIVE -> "Convert to .A9X"
-                    pyLockState.isPythonFile -> "Prefix protected_"
-                    else -> "Add .arlock"
+                    .weight(1f)
+                    .height(48.dp)
+                    .testTag("admin_a9x_format_railway_py"),
+                ) {
+                  Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+                    Text(
+                      text = "App-Only (.py)",
+                      style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 11.sp,
+                        fontWeight = if (useRailwayPyShield) FontWeight.ExtraBold else FontWeight.SemiBold,
+                      ),
+                      color = if (useRailwayPyShield) ElectricCyan else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                  }
+                }
+                Surface(
+                  onClick = {
+                    useRailwayPyShield = false
+                    onClearMessages()
                   },
-                  style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold),
-                  color = if (!keepExactName) RoyalGold else MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                  shape = RoundedCornerShape(999.dp),
+                  color = if (!useRailwayPyShield) RoyalGold.copy(alpha = 0.22f) else MaterialTheme.colorScheme.surface,
+                  border = BorderStroke(
+                    1.dp,
+                    if (!useRailwayPyShield) RoyalGold else MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
+                  ),
+                  modifier = Modifier
+                    .weight(1f)
+                    .height(48.dp)
+                    .testTag("admin_a9x_format_binary"),
+                ) {
+                  Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+                    Text(
+                      text = "Vault Binary (.A9X)",
+                      style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 11.sp,
+                        fontWeight = if (!useRailwayPyShield) FontWeight.ExtraBold else FontWeight.SemiBold,
+                      ),
+                      color = if (!useRailwayPyShield) RoyalGold else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                  }
+                }
               }
+            }
+
+            if (!pyLockState.isAlreadyLockedFile) {
+              Text(
+                text = "Validity Duration ($validityBadge)",
+                style = MaterialTheme.typography.labelSmall.copy(
+                  fontSize = 10.5.sp,
+                  fontWeight = FontWeight.Bold,
+                ),
+                color = Color(0xFF00E5A3),
+              )
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+              ) {
+                listOf(1 to "1d", 7 to "7d", 30 to "30d", 0 to "Lifetime").forEach { (days, label) ->
+                  val active = parsedValidityDays == days
+                  Surface(
+                    onClick = {
+                      validityDaysInput = days.toString()
+                      onClearMessages()
+                    },
+                    shape = RoundedCornerShape(999.dp),
+                    color = if (active) Color(0xFF00E5A3).copy(alpha = 0.25f) else MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(
+                      1.dp,
+                      if (active) Color(0xFF00E5A3) else MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
+                    ),
+                    modifier = Modifier
+                      .weight(1f)
+                      .height(38.dp)
+                      .testTag("admin_a9x_days_chip_$days"),
+                  ) {
+                    Row(
+                      verticalAlignment = Alignment.CenterVertically,
+                      horizontalArrangement = Arrangement.Center,
+                    ) {
+                      Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                          fontSize = 10.5.sp,
+                          fontWeight = if (active) FontWeight.ExtraBold else FontWeight.SemiBold,
+                        ),
+                        color = if (active) Color(0xFF00E5A3) else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                      )
+                    }
+                  }
+                }
+              }
+              OutlinedTextField(
+                value = validityDaysInput,
+                onValueChange = { raw ->
+                  val digitsOnly = raw.filter { it.isDigit() }.take(4)
+                  validityDaysInput = digitsOnly
+                  onClearMessages()
+                },
+                singleLine = true,
+                enabled = !pyLockState.isProcessing,
+                label = { Text("Custom Validity Days (0 = Lifetime)", fontSize = 11.sp) },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+                textStyle = TextStyle(fontFamily = JetBrainsMonoFamily, fontSize = 12.5.sp),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .testTag("admin_a9x_validity_days_input"),
+              )
             }
           }
         }
@@ -628,7 +499,7 @@ internal fun AdminFileLockTab(
 
         if (pyLockState.isAlreadyLockedFile) {
           Button(
-            onClick = { onUnlockSelectedFile(effectiveMode, customPass) },
+            onClick = { onUnlockSelectedFile(effectiveMode, "") },
             enabled = !pyLockState.isProcessing,
             shape = RoundedCornerShape(999.dp),
             colors = ButtonDefaults.buttonColors(containerColor = ElectricCyan, contentColor = Color(0xFF02151B)),
@@ -647,7 +518,7 @@ internal fun AdminFileLockTab(
           }
         } else {
           Button(
-            onClick = { onLockSelectedFile(effectiveMode, customPass, keepExactName, parsedValidityDays) },
+            onClick = { onLockSelectedFile(effectiveMode, "", false, parsedValidityDays) },
             enabled = !pyLockState.isProcessing &&
               (pyLockState.sourceRawBytes.isNotEmpty() || pyLockState.sourceContent.isNotBlank()) &&
               (!pyLockState.isPythonFile || pyLockState.syntaxValid),
@@ -666,15 +537,10 @@ internal fun AdminFileLockTab(
               Icon(Icons.Default.Lock, contentDescription = null, modifier = Modifier.size(16.dp))
               Spacer(modifier = Modifier.width(6.dp))
               Text(
-                text = when {
-                  effectiveMode == PyLockPasswordMode.RAILWAY_A9X_SHIELD ->
-                    "Lock App-Only (.py · ${parsedValidityDays}d)"
-                  effectiveMode == PyLockPasswordMode.APP_EXCLUSIVE ->
-                    "Cloak File (.A9X · ${parsedValidityDays}d)"
-                  pyLockState.isPythonFile ->
-                    "Lock Script (PYLOCK01)"
-                  else ->
-                    "Lock File (ARLOCK01 · AES-GCM)"
+                text = if (effectiveMode == PyLockPasswordMode.RAILWAY_A9X_SHIELD) {
+                  "Lock App-Only (.py · $validityBadge)"
+                } else {
+                  "Cloak App-Only (.A9X · $validityBadge)"
                 },
                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
               )

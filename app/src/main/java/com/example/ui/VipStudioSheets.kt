@@ -97,6 +97,9 @@ internal fun VipAccessDialog(
   vipWelcomeNote: String = "",
   supportUrl: String = "",
   channelUrl: String = "",
+  groupJoinEnabled: Boolean = false,
+  groupJoinTitle: String = "Join Official Group",
+  groupJoinUrl: String = "",
   rgbSweepBrush: Brush,
   rgbAngle: Float,
   onClearError: () -> Unit,
@@ -105,6 +108,7 @@ internal fun VipAccessDialog(
   onOpenFreePostLink: (String) -> Unit,
   onOpenSupportUrl: (String) -> Unit = {},
   onOpenChannelUrl: (String) -> Unit = {},
+  onOpenGroupJoinUrl: (String) -> Unit = {},
   onDismiss: () -> Unit,
 ) {
   val context = LocalContext.current
@@ -685,6 +689,28 @@ internal fun VipAccessDialog(
 
           Spacer(modifier = Modifier.height(14.dp))
           VipExclusivePerksGrid(vipActive = false)
+        }
+
+        val effectiveGroupUrl = groupJoinUrl.ifBlank { channelUrl }
+        if (groupJoinEnabled && effectiveGroupUrl.isNotBlank()) {
+          Spacer(modifier = Modifier.height(10.dp))
+          Button(
+            onClick = { onOpenGroupJoinUrl(effectiveGroupUrl) },
+            shape = RoundedCornerShape(999.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = ElectricCyan, contentColor = Color(0xFF041418)),
+            modifier = Modifier
+              .fillMaxWidth()
+              .height(48.dp)
+              .testTag("vip_group_join_button"),
+          ) {
+            Icon(imageVector = AppIcons.People, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+              text = groupJoinTitle.ifBlank { "Join Official Group" },
+              style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
+              maxLines = 1,
+            )
+          }
         }
 
         if (channelUrl.isNotBlank() || supportUrl.isNotBlank()) {

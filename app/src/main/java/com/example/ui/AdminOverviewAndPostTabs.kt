@@ -79,18 +79,43 @@ internal fun AdminOverviewTab(
   var maintenanceMsg by remember(globalConfig.maintenanceMessage) { mutableStateOf(globalConfig.maintenanceMessage) }
   var vipOnly by remember(globalConfig.vipOnlyLaunch) { mutableStateOf(globalConfig.vipOnlyLaunch) }
   var inputLocked by remember(globalConfig.terminalInputLocked) { mutableStateOf(globalConfig.terminalInputLocked) }
-  var blockRedemptions by remember(globalConfig.blockNewRedemptions) { mutableStateOf(globalConfig.blockNewRedemptions) }
   var allowDismissUpdate by remember(globalConfig.allowDismissUpdate) { mutableStateOf(globalConfig.allowDismissUpdate) }
-  var forceUpdateTitle by remember(globalConfig.forceUpdateTitle) { mutableStateOf(globalConfig.forceUpdateTitle) }
   var announcement by remember(globalConfig.announcement) { mutableStateOf(globalConfig.announcement) }
   var bannerAccent by remember(globalConfig.bannerAccent) { mutableStateOf(globalConfig.bannerAccent.ifBlank { "GOLD" }) }
   var notifEnabled by remember(globalConfig.notifEnabled) { mutableStateOf(globalConfig.notifEnabled) }
   var notifTitle by remember(globalConfig.notifTitle) { mutableStateOf(globalConfig.notifTitle) }
   var notifMessage by remember(globalConfig.notifMessage) { mutableStateOf(globalConfig.notifMessage) }
   var notifAccent by remember(globalConfig.notifAccent) { mutableStateOf(globalConfig.notifAccent.ifBlank { "CYAN" }) }
+  var groupJoinEnabled by remember(globalConfig.groupJoinEnabled) { mutableStateOf(globalConfig.groupJoinEnabled) }
+  var groupJoinTitle by remember(globalConfig.groupJoinTitle) { mutableStateOf(globalConfig.groupJoinTitle.ifBlank { "Join Official Group" }) }
+  var groupJoinMessage by remember(globalConfig.groupJoinMessage) { mutableStateOf(globalConfig.groupJoinMessage) }
+  var groupJoinUrl by remember(globalConfig.groupJoinUrl) { mutableStateOf(globalConfig.groupJoinUrl) }
   var forceUpdateUrl by remember(globalConfig.forceUpdateUrl) { mutableStateOf(globalConfig.forceUpdateUrl) }
   var supportUrl by remember(globalConfig.supportUrl) { mutableStateOf(globalConfig.supportUrl) }
-  var channelUrl by remember(globalConfig.channelUrl) { mutableStateOf(globalConfig.channelUrl) }
+
+  val saveCommandDeckConfig = {
+    onUpdateGlobalConfig(
+      globalConfig.copy(
+        maintenanceMode = maintenance,
+        maintenanceMessage = maintenanceMsg.trim().take(200),
+        vipOnlyLaunch = vipOnly,
+        terminalInputLocked = inputLocked,
+        allowDismissUpdate = allowDismissUpdate,
+        announcement = announcement.trim().take(300),
+        bannerAccent = bannerAccent,
+        notifEnabled = notifEnabled,
+        notifTitle = notifTitle.trim().take(100),
+        notifMessage = notifMessage.trim().take(400),
+        notifAccent = notifAccent,
+        groupJoinEnabled = groupJoinEnabled,
+        groupJoinTitle = groupJoinTitle.trim().ifBlank { "Join Official Group" }.take(60),
+        groupJoinMessage = groupJoinMessage.trim().take(240),
+        groupJoinUrl = groupJoinUrl.trim().take(500),
+        forceUpdateUrl = forceUpdateUrl.trim().take(500),
+        supportUrl = supportUrl.trim().take(500),
+      ),
+    )
+  }
 
   Column(
     modifier = Modifier
@@ -108,7 +133,6 @@ internal fun AdminOverviewTab(
       MetricMiniCard("Blocked", (blockedCount + lockedCount).toString(), SignalCrimson, Modifier.weight(1f))
     }
 
-    // Quick Mode Presets Bar
     Row(
       modifier = Modifier
         .fillMaxWidth()
@@ -116,7 +140,7 @@ internal fun AdminOverviewTab(
       horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
       PresetActionChip("Public Open", NeonEmerald) {
-        maintenance = false; vipOnly = false; inputLocked = false; blockRedemptions = false
+        maintenance = false; vipOnly = false; inputLocked = false
         onUpdateGlobalConfig(
           globalConfig.copy(
             maintenanceMode = false,
@@ -131,59 +155,47 @@ internal fun AdminOverviewTab(
         onUpdateGlobalConfig(globalConfig.copy(maintenanceMode = false, vipOnlyLaunch = true))
       }
       PresetActionChip("Emergency Lock", SignalCrimson) {
-        maintenance = true; inputLocked = true; blockRedemptions = true
+        maintenance = true; inputLocked = true
         onUpdateGlobalConfig(
           globalConfig.copy(maintenanceMode = true, terminalInputLocked = true, blockNewRedemptions = true),
         )
       }
-      PresetActionChip("Clear Banner", ElectricCyan) {
+      PresetActionChip("Clear Messages", ElectricCyan) {
         announcement = ""
-        onUpdateGlobalConfig(globalConfig.copy(announcement = ""))
+        notifEnabled = false
+        notifTitle = ""
+        notifMessage = ""
+        onUpdateGlobalConfig(
+          globalConfig.copy(announcement = "", notifEnabled = false, notifTitle = "", notifMessage = ""),
+        )
       }
     }
 
+    // 1. Admin Broadcast Message Card (Banner + Pop-up Alert synced via Firebase & Vercel)
     Surface(
       color = MaterialTheme.colorScheme.surfaceContainerLowest,
       shape = RoundedCornerShape(16.dp),
-      border = BorderStroke(1.dp, RoyalGold.copy(alpha = 0.42f)),
-      modifier = Modifier.fillMaxWidth(),
+      border = BorderStroke(1.2.dp, NeonEmerald.copy(alpha = 0.55f)),
+      modifier = Modifier.fillMaxWidth().testTag("admin_broadcast_message_card"),
     ) {
       Column(
         modifier = Modifier.padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(9.dp),
       ) {
-        Row(
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-          Icon(AppIcons.Campaign, contentDescription = null, tint = RoyalGold, modifier = Modifier.size(16.dp))
-          Text("Runtime Gates & Access Controls", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold), color = RoyalGold)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+          Icon(AppIcons.Campaign, contentDescription = null, tint = NeonEmerald, modifier = Modifier.size(17.dp))
+          Text("Send Message to All Users", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold), color = NeonEmerald)
         }
-
-        ControlSwitchRow("Maintenance Mode", "Pause launches for non-admin users", maintenance, { maintenance = it }, SignalCrimson, Color.White)
-        OutlinedTextField(
-          value = maintenanceMsg,
-          onValueChange = { maintenanceMsg = it.take(200) },
-          singleLine = true,
-          label = { Text("Custom Maintenance Notice", fontSize = 11.sp) },
-          placeholder = { Text("Server upgrade in progress. Please check back soon…", fontSize = 11.sp) },
-          textStyle = TextStyle(fontSize = 12.sp),
-          shape = RoundedCornerShape(12.dp),
-          modifier = Modifier.fillMaxWidth(),
-        )
-        ControlSwitchRow("VIP-Only Gate", "Require active VIP key to launch Python runtime", vipOnly, { vipOnly = it }, RoyalGold, OnRoyalGold)
-        ControlSwitchRow("Terminal Input Lock", "Disable command bar & quick inputs for non-admin users", inputLocked, { inputLocked = it }, SignalAmber, Color(0xFF1F1200))
-        ControlSwitchRow("Pause Key Redemptions", "Block claiming new VIP key slots while keeping active VIPs live", blockRedemptions, { blockRedemptions = it }, SignalAmber, Color(0xFF1F1200))
 
         OutlinedTextField(
           value = announcement,
           onValueChange = { announcement = it.take(300) },
           singleLine = true,
-          label = { Text("Live Announcement Banner", fontSize = 11.sp) },
-          placeholder = { Text("Optional top banner shown to all users…", fontSize = 11.sp) },
+          label = { Text("Top Banner Message (Always visible)", fontSize = 11.sp) },
+          placeholder = { Text("e.g. Server updated — enjoy fast runs!", fontSize = 11.sp) },
           textStyle = TextStyle(fontSize = 12.sp),
           shape = RoundedCornerShape(12.dp),
-          modifier = Modifier.fillMaxWidth(),
+          modifier = Modifier.fillMaxWidth().testTag("admin_announcement_input"),
         )
 
         Row(
@@ -193,7 +205,7 @@ internal fun AdminOverviewTab(
           horizontalArrangement = Arrangement.spacedBy(6.dp),
           verticalAlignment = Alignment.CenterVertically,
         ) {
-          Text("Accent:", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = ElectricCyan)
+          Text("Color:", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = ElectricCyan)
           listOf("GOLD", "CYAN", "EMERALD", "CRIMSON").forEach { accentName ->
             val selected = bannerAccent.equals(accentName, ignoreCase = true)
             val color = when (accentName) {
@@ -215,78 +227,63 @@ internal fun AdminOverviewTab(
             }
           }
         }
-      }
-    }
-
-    Surface(
-      color = MaterialTheme.colorScheme.surfaceContainerLowest,
-      shape = RoundedCornerShape(16.dp),
-      border = BorderStroke(1.dp, NeonEmerald.copy(alpha = 0.4f)),
-      modifier = Modifier.fillMaxWidth(),
-    ) {
-      Column(
-        modifier = Modifier.padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(9.dp),
-      ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-          Icon(AppIcons.AutoAwesome, contentDescription = null, tint = NeonEmerald, modifier = Modifier.size(16.dp))
-          Text("Top Notification Banner (Dismissible)", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold), color = NeonEmerald)
-        }
 
         ControlSwitchRow(
-          title = "Enable Top Notification",
-          subtitle = "Display dismissible broadcast card at top of main screen",
+          title = "Pop-Up Alert Message",
+          subtitle = "Show a highlighted broadcast card on every user's screen",
           checked = notifEnabled,
           onCheckedChange = { notifEnabled = it },
           activeTrack = NeonEmerald,
           activeThumb = Color(0xFF041410),
         )
-        OutlinedTextField(
-          value = notifTitle,
-          onValueChange = { notifTitle = it.take(100) },
-          singleLine = true,
-          label = { Text("Notification Title", fontSize = 11.sp) },
-          placeholder = { Text("e.g. New Script Update Live", fontSize = 11.sp) },
-          textStyle = TextStyle(fontSize = 12.sp),
-          shape = RoundedCornerShape(12.dp),
-          modifier = Modifier.fillMaxWidth().testTag("admin_notif_title_input"),
-        )
-        OutlinedTextField(
-          value = notifMessage,
-          onValueChange = { notifMessage = it.take(400) },
-          minLines = 2,
-          maxLines = 3,
-          label = { Text("Notification Message", fontSize = 11.sp) },
-          placeholder = { Text("Broadcast details shown to users…", fontSize = 11.sp) },
-          textStyle = TextStyle(fontSize = 12.sp),
-          shape = RoundedCornerShape(12.dp),
-          modifier = Modifier.fillMaxWidth().testTag("admin_notif_message_input"),
-        )
-        Row(
-          modifier = Modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState()),
-          horizontalArrangement = Arrangement.spacedBy(6.dp),
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          Text("Notif Accent:", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = ElectricCyan)
-          listOf("GOLD", "CYAN", "EMERALD", "CRIMSON").forEach { accentName ->
-            val selected = notifAccent.equals(accentName, ignoreCase = true)
-            val color = when (accentName) {
-              "CYAN" -> ElectricCyan
-              "EMERALD" -> NeonEmerald
-              "CRIMSON" -> SignalCrimson
-              else -> RoyalGold
-            }
-            Surface(
-              onClick = { notifAccent = accentName },
-              shape = RoundedCornerShape(999.dp),
-              color = if (selected) color else MaterialTheme.colorScheme.surface,
-              border = BorderStroke(1.dp, if (selected) color else color.copy(alpha = 0.4f)),
-              modifier = Modifier.height(32.dp),
-            ) {
-              Row(modifier = Modifier.padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(accentName, style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = if (selected) Color(0xFF060910) else color)
+        if (notifEnabled) {
+          OutlinedTextField(
+            value = notifTitle,
+            onValueChange = { notifTitle = it.take(100) },
+            singleLine = true,
+            label = { Text("Alert Title", fontSize = 11.sp) },
+            placeholder = { Text("e.g. Important Admin Notice", fontSize = 11.sp) },
+            textStyle = TextStyle(fontSize = 12.sp),
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.fillMaxWidth().testTag("admin_notif_title_input"),
+          )
+          OutlinedTextField(
+            value = notifMessage,
+            onValueChange = { notifMessage = it.take(400) },
+            minLines = 2,
+            maxLines = 3,
+            label = { Text("Alert Message Body", fontSize = 11.sp) },
+            placeholder = { Text("Write your message for all users…", fontSize = 11.sp) },
+            textStyle = TextStyle(fontSize = 12.sp),
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.fillMaxWidth().testTag("admin_notif_message_input"),
+          )
+          Row(
+            modifier = Modifier
+              .fillMaxWidth()
+              .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Text("Accent:", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = ElectricCyan)
+            listOf("GOLD", "CYAN", "EMERALD", "CRIMSON").forEach { accentName ->
+              val selected = notifAccent.equals(accentName, ignoreCase = true)
+              val color = when (accentName) {
+                "CYAN" -> ElectricCyan
+                "EMERALD" -> NeonEmerald
+                "CRIMSON" -> SignalCrimson
+                else -> RoyalGold
+              }
+              Surface(
+                onClick = { notifAccent = accentName },
+                shape = RoundedCornerShape(999.dp),
+                color = if (selected) color else MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, if (selected) color else color.copy(alpha = 0.4f)),
+                modifier = Modifier.height(32.dp),
+              ) {
+                Row(modifier = Modifier.padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                  Text(accentName, style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = if (selected) Color(0xFF060910) else color)
+                }
               }
             }
           }
@@ -294,10 +291,69 @@ internal fun AdminOverviewTab(
       }
     }
 
+    // 2. Official Group Join Campaign Card
     Surface(
       color = MaterialTheme.colorScheme.surfaceContainerLowest,
       shape = RoundedCornerShape(16.dp),
-      border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.4f)),
+      border = BorderStroke(1.2.dp, ElectricCyan.copy(alpha = 0.55f)),
+      modifier = Modifier.fillMaxWidth().testTag("admin_group_join_card"),
+    ) {
+      Column(
+        modifier = Modifier.padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(9.dp),
+      ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+          Icon(AppIcons.People, contentDescription = null, tint = ElectricCyan, modifier = Modifier.size(17.dp))
+          Text("Group Join Banner (Telegram / WhatsApp)", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold), color = ElectricCyan)
+        }
+
+        ControlSwitchRow(
+          title = "Show Join Group Button to Users",
+          subtitle = "Displays a highlighted Join Group card on main screen & VIP sheet",
+          checked = groupJoinEnabled,
+          onCheckedChange = { groupJoinEnabled = it },
+          activeTrack = ElectricCyan,
+          activeThumb = Color(0xFF041418),
+        )
+        OutlinedTextField(
+          value = groupJoinTitle,
+          onValueChange = { groupJoinTitle = it.take(60) },
+          singleLine = true,
+          label = { Text("Group Button / Card Title", fontSize = 11.sp) },
+          placeholder = { Text("Join Official Group", fontSize = 11.sp) },
+          textStyle = TextStyle(fontSize = 12.sp),
+          shape = RoundedCornerShape(12.dp),
+          modifier = Modifier.fillMaxWidth().testTag("admin_group_join_title_input"),
+        )
+        OutlinedTextField(
+          value = groupJoinMessage,
+          onValueChange = { groupJoinMessage = it.take(240) },
+          singleLine = true,
+          label = { Text("Invite Subtitle (Optional)", fontSize = 11.sp) },
+          placeholder = { Text("Get daily scripts, VIP keys & live updates!", fontSize = 11.sp) },
+          textStyle = TextStyle(fontSize = 12.sp),
+          shape = RoundedCornerShape(12.dp),
+          modifier = Modifier.fillMaxWidth().testTag("admin_group_join_msg_input"),
+        )
+        OutlinedTextField(
+          value = groupJoinUrl,
+          onValueChange = { groupJoinUrl = it.take(500) },
+          singleLine = true,
+          label = { Text("Group Link (https://t.me/... or WhatsApp URL)", fontSize = 11.sp) },
+          placeholder = { Text("https://t.me/your_group", fontSize = 11.sp) },
+          textStyle = TextStyle(fontFamily = JetBrainsMonoFamily, fontSize = 12.sp),
+          keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+          shape = RoundedCornerShape(12.dp),
+          modifier = Modifier.fillMaxWidth().testTag("admin_group_join_url_input"),
+        )
+      }
+    }
+
+    // 3. Essential Runtime Gates & App Update Card
+    Surface(
+      color = MaterialTheme.colorScheme.surfaceContainerLowest,
+      shape = RoundedCornerShape(16.dp),
+      border = BorderStroke(1.dp, RoyalGold.copy(alpha = 0.45f)),
       modifier = Modifier.fillMaxWidth(),
     ) {
       Column(
@@ -305,49 +361,45 @@ internal fun AdminOverviewTab(
         verticalArrangement = Arrangement.spacedBy(9.dp),
       ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-          Icon(AppIcons.RocketLaunch, contentDescription = null, tint = ElectricCyan, modifier = Modifier.size(16.dp))
-          Text("Updates, Community & Support Links", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold), color = ElectricCyan)
+          Icon(AppIcons.RocketLaunch, contentDescription = null, tint = RoyalGold, modifier = Modifier.size(16.dp))
+          Text("App Control & Update Link", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold), color = RoyalGold)
         }
+
+        ControlSwitchRow("Maintenance Mode", "Pause launches for non-admin users", maintenance, { maintenance = it }, SignalCrimson, Color.White)
+        if (maintenance) {
+          OutlinedTextField(
+            value = maintenanceMsg,
+            onValueChange = { maintenanceMsg = it.take(200) },
+            singleLine = true,
+            label = { Text("Maintenance Message", fontSize = 11.sp) },
+            placeholder = { Text("Server upgrade in progress. Please check back soon…", fontSize = 11.sp) },
+            textStyle = TextStyle(fontSize = 12.sp),
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.fillMaxWidth(),
+          )
+        }
+        ControlSwitchRow("VIP-Only Gate", "Require active VIP key to run scripts", vipOnly, { vipOnly = it }, RoyalGold, OnRoyalGold)
+        ControlSwitchRow("Terminal Input Lock", "Disable command input for non-admin users", inputLocked, { inputLocked = it }, SignalAmber, Color(0xFF1F1200))
 
         OutlinedTextField(
           value = forceUpdateUrl,
           onValueChange = { forceUpdateUrl = it.take(500) },
           singleLine = true,
-          label = { Text("Update / Download Link URL", fontSize = 11.sp) },
+          label = { Text("App Update Link (Optional)", fontSize = 11.sp) },
           placeholder = { Text("https://t.me/...", fontSize = 11.sp) },
           textStyle = TextStyle(fontFamily = JetBrainsMonoFamily, fontSize = 12.sp),
           keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
           shape = RoundedCornerShape(12.dp),
           modifier = Modifier.fillMaxWidth().testTag("admin_force_update_input"),
         )
-        OutlinedTextField(
-          value = forceUpdateTitle,
-          onValueChange = { forceUpdateTitle = it.take(80) },
-          singleLine = true,
-          label = { Text("Custom Update Dialog Title (Optional)", fontSize = 11.sp) },
-          placeholder = { Text("e.g. Version 2.5 Mandatory Update", fontSize = 11.sp) },
-          textStyle = TextStyle(fontSize = 12.sp),
-          shape = RoundedCornerShape(12.dp),
-          modifier = Modifier.fillMaxWidth(),
-        )
-        ControlSwitchRow("Allow Dismissing Update", "Turn OFF to enforce a hard non-closable update dialog", allowDismissUpdate, { allowDismissUpdate = it }, NeonEmerald, Color(0xFF041410))
-
-        OutlinedTextField(
-          value = channelUrl,
-          onValueChange = { channelUrl = it.take(500) },
-          singleLine = true,
-          label = { Text("Official Channel URL (VIP Lounge)", fontSize = 11.sp) },
-          placeholder = { Text("https://t.me/your_channel", fontSize = 11.sp) },
-          textStyle = TextStyle(fontFamily = JetBrainsMonoFamily, fontSize = 12.sp),
-          keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-          shape = RoundedCornerShape(12.dp),
-          modifier = Modifier.fillMaxWidth(),
-        )
+        if (forceUpdateUrl.isNotBlank()) {
+          ControlSwitchRow("Allow Dismissing Update", "Turn OFF to require mandatory update", allowDismissUpdate, { allowDismissUpdate = it }, NeonEmerald, Color(0xFF041410))
+        }
         OutlinedTextField(
           value = supportUrl,
           onValueChange = { supportUrl = it.take(500) },
           singleLine = true,
-          label = { Text("Admin Support Contact URL", fontSize = 11.sp) },
+          label = { Text("Admin Support Link (Optional)", fontSize = 11.sp) },
           placeholder = { Text("https://t.me/admin_support", fontSize = 11.sp) },
           textStyle = TextStyle(fontFamily = JetBrainsMonoFamily, fontSize = 12.sp),
           keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
@@ -356,33 +408,12 @@ internal fun AdminOverviewTab(
         )
 
         Button(
-          onClick = {
-            onUpdateGlobalConfig(
-              globalConfig.copy(
-                maintenanceMode = maintenance,
-                maintenanceMessage = maintenanceMsg.trim().take(200),
-                vipOnlyLaunch = vipOnly,
-                terminalInputLocked = inputLocked,
-                blockNewRedemptions = blockRedemptions,
-                allowDismissUpdate = allowDismissUpdate,
-                forceUpdateTitle = forceUpdateTitle.trim().take(80),
-                announcement = announcement.trim().take(300),
-                bannerAccent = bannerAccent,
-                notifEnabled = notifEnabled,
-                notifTitle = notifTitle.trim().take(100),
-                notifMessage = notifMessage.trim().take(400),
-                notifAccent = notifAccent,
-                forceUpdateUrl = forceUpdateUrl.trim().take(500),
-                supportUrl = supportUrl.trim().take(500),
-                channelUrl = channelUrl.trim().take(500),
-              ),
-            )
-          },
+          onClick = saveCommandDeckConfig,
           shape = RoundedCornerShape(999.dp),
           colors = ButtonDefaults.buttonColors(containerColor = RoyalGold, contentColor = OnRoyalGold),
           modifier = Modifier.fillMaxWidth().height(48.dp).testTag("admin_save_config_button"),
         ) {
-          Text("Save & Broadcast Command Settings", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
+          Text("Save & Push to All Users", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
         }
       }
     }

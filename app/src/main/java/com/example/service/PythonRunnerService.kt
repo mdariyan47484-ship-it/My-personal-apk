@@ -81,7 +81,7 @@ class PythonRunnerService : Service() {
       ACTION_STOP_SCRIPT_ONLY -> {
         val seq = controlSeq.incrementAndGet()
         controlExecutor.execute {
-          PythonRuntimeManager.stopAndWaitWithWatchdog(applicationContext, 1600L)
+          PythonRuntimeManager.stopAndWaitWithWatchdog(applicationContext, 2200L)
           if (controlSeq.get() == seq) {
             mainHandler.post {
               if (controlSeq.get() == seq) {
@@ -97,7 +97,7 @@ class PythonRunnerService : Service() {
         val seq = controlSeq.incrementAndGet()
         overlayController?.hide()
         controlExecutor.execute {
-          PythonRuntimeManager.stopAndWaitWithWatchdog(applicationContext, 1600L)
+          PythonRuntimeManager.stopAndWaitWithWatchdog(applicationContext, 2200L)
           if (controlSeq.get() == seq) {
             mainHandler.post {
               if (controlSeq.get() == seq && !PythonRuntimeManager.isSessionActive()) {
@@ -112,7 +112,7 @@ class PythonRunnerService : Service() {
         val seq = controlSeq.incrementAndGet()
         startForegroundWithNotification("ARIYAN GLORY PRO · Restarting", "Preparing session…")
         controlExecutor.execute {
-          PythonRuntimeManager.stopAndWaitWithWatchdog(applicationContext, 1600L)
+          PythonRuntimeManager.stopAndWaitWithWatchdog(applicationContext, 2200L)
           if (controlSeq.get() == seq) {
             launchWorker(extraArgs, seq)
           }

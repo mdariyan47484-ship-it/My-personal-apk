@@ -58,6 +58,7 @@ import com.example.firebase.VipAccessState
 import com.example.firebase.VipAndPresenceRepository
 import com.example.firebase.PersonalVaultLoader
 import com.example.network.VercelApiGenerator
+import com.example.python.RuntimeVault
 import com.example.ui.theme.ElectricCyan
 import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.NeonEmerald
@@ -101,8 +102,13 @@ internal fun AdminSecurityTab(
   var confirmPass by remember { mutableStateOf("") }
   var showPass by remember { mutableStateOf(false) }
 
+  val embeddedVercelUrl = remember(context) { RuntimeVault.resolveEmbeddedVercelUrl(context).orEmpty() }
   var vercelUrlInput by remember {
-    mutableStateOf(globalConfig.vercelApiUrl.ifBlank { vercelAdminSecrets.endpointUrl })
+    mutableStateOf(
+      globalConfig.vercelApiUrl
+        .ifBlank { vercelAdminSecrets.endpointUrl }
+        .ifBlank { embeddedVercelUrl },
+    )
   }
   var vercelReqPassInput by remember {
     mutableStateOf(
@@ -195,7 +201,9 @@ internal fun AdminSecurityTab(
     vercelAdminSecrets.masterKey,
     vercelAdminSecrets.usingBuiltinPassport,
   ) {
-    val bestUrl = globalConfig.vercelApiUrl.ifBlank { vercelAdminSecrets.endpointUrl }
+    val bestUrl = globalConfig.vercelApiUrl
+      .ifBlank { vercelAdminSecrets.endpointUrl }
+      .ifBlank { embeddedVercelUrl }
     if (bestUrl.isNotBlank() && vercelUrlInput.isBlank()) {
       vercelUrlInput = bestUrl
     }
@@ -235,30 +243,19 @@ internal fun AdminSecurityTab(
       modifier = Modifier.fillMaxWidth(),
     ) {
       Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        SecurityStatusRow("Admin Email", vipState.adminEmail.ifBlank { "Verified" }, NeonEmerald)
-        SecurityStatusRow("Auth Mode", if (vipState.isGoogleAdmin) "Google + Vault" else "Firebase Online Vault", ElectricCyan)
-        SecurityStatusRow("Your Device", vipState.deviceName.ifBlank { "Android" }, RoyalGold)
-        SecurityStatusRow("Native C++ .SO Shield", "libariyan_shield.so ACTIVE (JNI_OnLoad)", NeonEmerald)
-        SecurityStatusRow("DEX Bytecode Hardening", "R8 OBFUSCATED + STRIPPED", NeonEmerald)
-        SecurityStatusRow("Language & Script Guard", "SHA-256 + AST PYTHON GUARD", NeonEmerald)
-        SecurityStatusRow("File & Script Encryption", "PYLOCK01 + ARLOCK01 AES-GCM", ElectricCyan)
-        SecurityStatusRow("Firebase Quota Mode", "V5 VERCEL + TTL VAULT", NeonEmerald)
+        SecurityStatusRow("Admin", vipState.adminEmail.ifBlank { "Verified" }, NeonEmerald)
+        SecurityStatusRow("Native Shield", "libariyan_shield.so + R8 ACTIVE", NeonEmerald)
         SecurityStatusRow(
           "Vercel Gateway",
           if (isVercelVerified) "VERIFIED + TLS PINNED" else "SETUP REQUIRED",
           if (isVercelVerified) NeonEmerald else SignalAmber,
         )
-        SecurityStatusRow("Static Password in APK", "NONE (0%)", NeonEmerald)
-        SecurityStatusRow("Anti-Tamper Shield", "REINSTALL-PROOF BAN + NOTIFY", NeonEmerald)
         SecurityStatusRow(
           "APK Signature Lock",
           if (isSignatureLocked) "LOCKED (${pinnedList.size} CERT)" else "OPEN (DEV/TEST ALLOWED)",
           if (isSignatureLocked) NeonEmerald else SignalAmber,
         )
-        SecurityStatusRow("5-Attempt Auto-Lock", "ARMED (Permanent Block)", if (lockedDevicesCount > 0) SignalAmber else NeonEmerald)
-        SecurityStatusRow("Locked Intruder Devices", lockedDevicesCount.toString(), if (lockedDevicesCount > 0) SignalCrimson else NeonEmerald)
-        SecurityStatusRow("Blocked Runtime Devices", blockedDevicesCount.toString(), if (blockedDevicesCount > 0) SignalAmber else NeonEmerald)
-        SecurityStatusRow("Server Clock Skew", "${vipState.serverClockOffsetMs} ms", RoyalGold)
+        SecurityStatusRow("Blocked / Lockouts", "$blockedDevicesCount blocked · $lockedDevicesCount locked", if (blockedDevicesCount + lockedDevicesCount > 0) SignalAmber else NeonEmerald)
 
         OutlinedButton(
           onClick = {
@@ -266,19 +263,13 @@ internal fun AdminSecurityTab(
               appendLine("ARIYAN GLORY PRO - SECURITY AUDIT REPORT")
               appendLine("Admin: ${vipState.adminEmail}")
               appendLine("Device: ${vipState.deviceName} (${vipState.deviceShieldId.take(12).uppercase()})")
-              appendLine("Python Execution: 100% Pure In-RAM (Zero .py/.pyc on disk)")
-              appendLine("Password Storage: 100% Vercel + Firebase Server (Zero passwords cached on user phones)")
-              appendLine("Script Encryption: PYLOCK01 PBKDF2-HMAC-SHA256 (200,000 iters) + HMAC Stream")
-              appendLine("Telemetry Mode: V5 On-Demand (0 Live Listeners)")
               appendLine("Vercel Gateway: ${if (isVercelVerified) "${globalConfig.vercelApiUrl} (TLS Pinned)" else "Not verified"}")
               appendLine("APK Signature Lock: ${if (isSignatureLocked) "LOCKED (${pinnedList.joinToString()})" else "OPEN"}")
               appendLine("VIP Keys: $openKeysCount open / $totalKeysCount total")
-              appendLine("Blocked Devices: $blockedDevicesCount")
-              appendLine("Admin Intruder Lockouts: $lockedDevicesCount")
-              appendLine("Clock Offset: ${vipState.serverClockOffsetMs} ms")
+              appendLine("Blocked Devices: $blockedDevicesCount · Lockouts: $lockedDevicesCount")
             }
             copyAdminText(context, "Security Audit Report", audit)
-            onShowNotice("Full security audit report copied to clipboard.")
+            onShowNotice("Security audit summary copied to clipboard.")
           },
           shape = RoundedCornerShape(999.dp),
           border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.6f)),
@@ -697,13 +688,18 @@ internal fun AdminSecurityTab(
 
         Button(
           onClick = {
-            onVerifyVercelEndpoint(
-              vercelUrlInput,
-              vercelHmacInput,
-              vercelReqPassInput,
-              vercelAdminSecretInput,
-              vercelMasterKeyInput,
-            )
+            val targetUrl = vercelUrlInput.trim().ifBlank { embeddedVercelUrl }
+            if (showAdvancedVercelKeys && !isBuiltinPassport) {
+              onVerifyVercelEndpoint(
+                targetUrl,
+                vercelHmacInput,
+                vercelReqPassInput,
+                vercelAdminSecretInput,
+                vercelMasterKeyInput,
+              )
+            } else {
+              onVerifyVercelEndpoint(targetUrl, "", "", "", "")
+            }
           },
           enabled = !vercelVerifyInProgress,
           shape = RoundedCornerShape(999.dp),

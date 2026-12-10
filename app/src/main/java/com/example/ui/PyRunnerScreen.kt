@@ -487,6 +487,9 @@ fun PyRunnerScreen() {
       vipWelcomeNote = state.globalConfig.vipWelcomeNote,
       supportUrl = state.globalConfig.supportUrl,
       channelUrl = state.globalConfig.channelUrl,
+      groupJoinEnabled = state.globalConfig.groupJoinEnabled,
+      groupJoinTitle = state.globalConfig.groupJoinTitle,
+      groupJoinUrl = state.globalConfig.groupJoinUrl,
       rgbSweepBrush = rgbSweepBrush,
       rgbAngle = rgbAngle,
       onClearError = viewModel::clearVipError,
@@ -499,6 +502,7 @@ fun PyRunnerScreen() {
       onOpenFreePostLink = openSafeExternalUrl,
       onOpenSupportUrl = openSafeExternalUrl,
       onOpenChannelUrl = openSafeExternalUrl,
+      onOpenGroupJoinUrl = openSafeExternalUrl,
       onDismiss = {
         viewModel.clearVipError()
         showVipDialog = false
@@ -1107,6 +1111,69 @@ fun PyRunnerScreen() {
                     contentDescription = "Dismiss notification",
                     tint = notifAccentColor,
                     modifier = Modifier.size(16.dp),
+                  )
+                }
+              }
+            }
+          }
+
+          val effectiveGroupUrl = state.globalConfig.groupJoinUrl.ifBlank { state.globalConfig.channelUrl }
+          val showGroupJoinBanner = state.globalConfig.groupJoinEnabled && effectiveGroupUrl.isNotBlank()
+          AnimatedVisibility(visible = showGroupJoinBanner) {
+            Surface(
+              color = ElectricCyan.copy(alpha = 0.13f),
+              shape = RoundedCornerShape(12.dp),
+              border = BorderStroke(1.1.dp, ElectricCyan.copy(alpha = 0.58f)),
+              modifier = Modifier
+                .fillMaxWidth()
+                .testTag("user_group_join_banner"),
+            ) {
+              Row(
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+              ) {
+                Icon(
+                  imageVector = AppIcons.People,
+                  contentDescription = null,
+                  tint = ElectricCyan,
+                  modifier = Modifier.size(18.dp),
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                  Text(
+                    text = state.globalConfig.groupJoinTitle.ifBlank { "Join Official Group" },
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                    color = ElectricCyan,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                  )
+                  if (state.globalConfig.groupJoinMessage.isNotBlank()) {
+                    Text(
+                      text = state.globalConfig.groupJoinMessage,
+                      style = MaterialTheme.typography.labelSmall,
+                      color = MaterialTheme.colorScheme.onSurfaceVariant,
+                      maxLines = 2,
+                      overflow = TextOverflow.Ellipsis,
+                    )
+                  }
+                }
+                Button(
+                  onClick = { openSafeExternalUrl(effectiveGroupUrl) },
+                  shape = RoundedCornerShape(999.dp),
+                  colors = ButtonDefaults.buttonColors(
+                    containerColor = ElectricCyan,
+                    contentColor = Color(0xFF041418),
+                  ),
+                  contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                  modifier = Modifier
+                    .height(36.dp)
+                    .testTag("user_group_join_button"),
+                ) {
+                  Text(
+                    text = "Join Group",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
                   )
                 }
               }

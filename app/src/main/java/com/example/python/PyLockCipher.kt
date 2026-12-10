@@ -977,9 +977,9 @@ object PyLockCipher {
     val cleanName = originalFileName.trim().take(120).ifBlank { "main.py" }
     val nameBytes = cleanName.toByteArray(Charsets.UTF_8)
     val rawBytes = sourceText.toByteArray(Charsets.UTF_8)
-    val safeDays = validityDays.coerceIn(1, 3650)
+    val safeDays = if (validityDays <= 0) 0 else validityDays.coerceIn(1, 3650)
     val createdMs = nowEpochMs.coerceAtLeast(1L)
-    val expiresMs = createdMs + safeDays.toLong() * MS_PER_DAY
+    val expiresMs = if (safeDays > 0) createdMs + safeDays.toLong() * MS_PER_DAY else 0L
 
     val envelope = ByteBuffer.allocate(24 + nameBytes.size + rawBytes.size)
     envelope.putShort(A9XRW_SENTINEL.toShort())

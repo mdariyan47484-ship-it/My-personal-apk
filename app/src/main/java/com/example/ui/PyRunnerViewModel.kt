@@ -1892,10 +1892,16 @@ class PyRunnerViewModel(
     vercelVerifyMessageFlow.value = "1/4 · Verifying Vercel Gateway with .so Hidden Passport…"
 
     viewModelScope.launch {
-      val cleanUrl = rawUrl.trim()
-      val currentSecrets = vercelAdminSecretsFlow.value
       val builtin = repo.resolveBuiltinGatewayCredentials()
+      val cleanUrl = rawUrl.trim()
+        .ifBlank { repo.resolveEffectiveVercelEndpoint(globalConfigFlow.value) }
+      val currentSecrets = vercelAdminSecretsFlow.value
+      val inputsMatchBuiltin = builtin != null &&
+        hmacSecret.trim() == builtin.hmacSecret &&
+        requestPass.trim() == builtin.requestPass &&
+        adminSecret.trim() == builtin.adminSecret
       val useBuiltin = currentSecrets.usingBuiltinPassport ||
+        inputsMatchBuiltin ||
         (hmacSecret.isBlank() && requestPass.isBlank() && adminSecret.isBlank())
 
       if (useBuiltin && builtin == null) {
@@ -2280,9 +2286,9 @@ class PyRunnerViewModel(
         sourceBytes = rawBytes.size,
         isPythonFile = false,
         isAlreadyLockedFile = false,
-        detectedLockFormat = "UNIVERSAL (ARLOCK01 · AES-256-GCM)",
+        detectedLockFormat = "APP_ONLY (.A9X Vault)",
         syntaxValid = true,
-        syntaxMessage = "Ready to lock with ARLOCK01 AES-256-GCM",
+        syntaxMessage = "Ready to lock with App-Only .A9X Hidden Shield",
       )
       return
     }
@@ -2301,7 +2307,7 @@ class PyRunnerViewModel(
       sourceBytes = rawBytes.size,
       isPythonFile = true,
       isAlreadyLockedFile = false,
-      detectedLockFormat = "PYLOCK01 (Python)",
+      detectedLockFormat = "APP_ONLY (.py / .A9X)",
       syntaxValid = false,
       syntaxMessage = "Checking Python syntax & code integrity…",
       isProcessing = true,
@@ -2315,7 +2321,7 @@ class PyRunnerViewModel(
         it.copy(
           isProcessing = false,
           syntaxValid = isOk,
-          syntaxMessage = if (isOk) "Python syntax valid (PYLOCK01 ready)" else checkRes,
+          syntaxMessage = if (isOk) "Python syntax valid (App-Only Shield ready)" else checkRes,
           error = if (isOk) null else checkRes,
         )
       }
@@ -2408,9 +2414,9 @@ class PyRunnerViewModel(
 
   fun encryptSelectedScriptWithPyLock(
     mode: PyLockPasswordMode,
-    customPassword: String,
-    keepExactName: Boolean,
-    validityDays: Int = PyLockCipher.DEFAULT_A9X_VALIDITY_DAYS,
+    @Suppress("UNUSED_PARAMETER") customPassword: String = "",
+    keepExactName: Boolean = false,
+    validityDays: Int = 30,
   ) {
     if (!IntegrityGuard.verifyOrExit(app)) return
     if (!vipStateFlow.value.isAdmin) return
@@ -2423,22 +2429,17 @@ class PyRunnerViewModel(
       pyLockToolFlow.update { it.copy(error = current.syntaxMessage.ifBlank { "Fix Python syntax error first." }) }
       return
     }
-    if (mode != PyLockPasswordMode.APP_EXCLUSIVE && mode != PyLockPasswordMode.RAILWAY_A9X_SHIELD) {
-      val (password, hint) = resolveSelectedLockPassword(mode, customPassword)
-      if (password == null) {
-        pyLockToolFlow.update { it.copy(error = hint, success = null) }
-        return
-      }
-    }
     if (current.isProcessing) return
     pyLockToolFlow.update { it.copy(isProcessing = true, error = null, success = null) }
 
-    val safeValidityDays = validityDays.coerceIn(1, 3650)
+    val safeValidityDays = if (validityDays <= 0) 0 else validityDays.coerceIn(1, 3650)
+    val validityLabel = if (safeValidityDays <= 0) "Lifetime" else "${safeValidityDays}d"
     val baseName = current.sourceFileName.ifBlank { "file.bin" }
     val usePyLockFormat = current.isPythonFile && !current.isAlreadyLockedFile && current.sourceContent.isNotBlank()
+    val useRailwayPyShield = usePyLockFormat && mode != PyLockPasswordMode.APP_EXCLUSIVE
 
     viewModelScope.launch {
-      if (mode == PyLockPasswordMode.RAILWAY_A9X_SHIELD && usePyLockFormat) {
+      if (useRailwayPyShield) {
         val outName = if (keepExactName || baseName.startsWith("protected_", ignoreCase = true)) {
           baseName
         } else {
@@ -2476,10 +2477,10 @@ class PyRunnerViewModel(
               outputMimeType = "text/x-python",
               outputFileName = outName,
               error = null,
-              success = "Protected '$outName' (${bytes.size} B · ${safeValidityDays}d · App-Only) ready!",
+              success = "Locked '$outName' (${bytes.size} B · $validityLabel · App-Only Shield) ready!",
             )
           }
-          adminNoticeFlow.value = "Locked $outName (App-Only · ${safeValidityDays}d) & verified!"
+          adminNoticeFlow.value = "Locked $outName (App-Only · $validityLabel) & verified!"
         }.onFailure { err ->
           pyLockToolFlow.update {
             it.copy(
@@ -2491,156 +2492,66 @@ class PyRunnerViewModel(
         }
         return@launch
       }
-      if (mode == PyLockPasswordMode.APP_EXCLUSIVE || mode == PyLockPasswordMode.RAILWAY_A9X_SHIELD) {
-        val rawInput = if (usePyLockFormat) {
-          current.sourceContent.toByteArray(Charsets.UTF_8)
-        } else if (current.sourceRawBytes.isNotEmpty()) {
-          current.sourceRawBytes
-        } else {
-          current.sourceContent.toByteArray(Charsets.UTF_8)
-        }
-        val outName = when {
-          keepExactName -> baseName
-          baseName.endsWith(".py", ignoreCase = true) -> "${baseName.dropLast(3)}.A9X"
-          baseName.endsWith(".A9X", ignoreCase = true) -> baseName
-          else -> "$baseName.A9X"
-        }
-        val result = withContext(Dispatchers.Default) {
-          runCatching {
-            val masterKey = com.example.python.RuntimeVault.resolveAppExclusiveMasterKey(app)
-              ?: error("Native shield key unavailable — build/tamper integrity failed.")
-            try {
-              val lockedBytes = PyLockCipher.encryptA9xBytes(
-                rawBytes = rawInput,
-                originalFileName = baseName,
-                masterKey32 = masterKey,
-                validityDays = safeValidityDays,
-              )
-              val roundTrip = PyLockCipher.tryUnlockA9xBytes(lockedBytes, masterKey)
-              check(roundTrip != null && roundTrip.rawBytes.contentEquals(rawInput)) {
-                "Self-verification failed after .A9X cloaking."
-              }
-              lockedBytes
-            } finally {
-              masterKey.fill(0)
-            }
-          }
-        }
-        result.onSuccess { lockedBytes ->
-          pyLockToolFlow.update {
-            it.copy(
-              isProcessing = false,
-              encryptedCode = "",
-              outputBytes = lockedBytes,
-              isBinaryOutput = true,
-              outputMimeType = "application/octet-stream",
-              outputFileName = outName,
-              error = null,
-              success = "Cloaked '$outName' (${lockedBytes.size} B · .A9X App-Only · ${safeValidityDays}d validity)!",
-            )
-          }
-          adminNoticeFlow.value = "Cloaked $outName (.A9X · ${safeValidityDays}d) & verified!"
-        }.onFailure { err ->
-          pyLockToolFlow.update {
-            it.copy(
-              isProcessing = false,
-              error = err.localizedMessage ?: "Failed to cloak file into .A9X.",
-              success = null,
-            )
-          }
-        }
-        return@launch
-      }
 
-      val password = resolveSelectedLockPassword(mode, customPassword).first!!
-      if (usePyLockFormat) {
-        val outName = if (keepExactName || baseName.startsWith("protected_", ignoreCase = true)) {
-          baseName
-        } else {
-          "protected_$baseName"
-        }
-        val result = withContext(Dispatchers.Default) {
-          runCatching {
-            val protectedScript = PyLockCipher.encryptToLoaderScript(
-              sourceText = current.sourceContent,
-              password = password,
-            )
-            val roundTrip = PyLockCipher.tryUnlockLoader(protectedScript, password)
-            check(roundTrip == current.sourceContent) {
-              "Self-verification failed after encryption."
-            }
-            protectedScript
-          }
-        }
-        result.onSuccess { protectedCode ->
-          val bytes = protectedCode.toByteArray(Charsets.UTF_8)
-          pyLockToolFlow.update {
-            it.copy(
-              isProcessing = false,
-              encryptedCode = protectedCode,
-              outputBytes = bytes,
-              isBinaryOutput = false,
-              outputMimeType = "text/x-python",
-              outputFileName = outName,
-              error = null,
-              success = "Locked '$outName' (PYLOCK01 · 200k PBKDF2-SHA256). Ready to download!",
-            )
-          }
-          adminNoticeFlow.value = "Locked $outName (PYLOCK01) and verified!"
-        }.onFailure { err ->
-          pyLockToolFlow.update {
-            it.copy(
-              isProcessing = false,
-              error = err.localizedMessage ?: "Failed to encrypt script.",
-              success = null,
-            )
-          }
-        }
+      val rawInput = if (usePyLockFormat) {
+        current.sourceContent.toByteArray(Charsets.UTF_8)
+      } else if (current.sourceRawBytes.isNotEmpty()) {
+        current.sourceRawBytes
       } else {
-        val rawInput = if (current.sourceRawBytes.isNotEmpty()) {
-          current.sourceRawBytes
-        } else {
-          current.sourceContent.toByteArray(Charsets.UTF_8)
-        }
-        val outName = if (keepExactName) baseName else "$baseName.arlock"
-        val result = withContext(Dispatchers.Default) {
-          runCatching {
-            val lockedBytes = PyLockCipher.encryptAnyFileBytes(
+        current.sourceContent.toByteArray(Charsets.UTF_8)
+      }
+      val outName = when {
+        keepExactName -> baseName
+        baseName.endsWith(".py", ignoreCase = true) -> "${baseName.dropLast(3)}.A9X"
+        baseName.endsWith(".A9X", ignoreCase = true) -> baseName
+        else -> "$baseName.A9X"
+      }
+      val result = withContext(Dispatchers.Default) {
+        runCatching {
+          val masterKey = com.example.python.RuntimeVault.resolveAppExclusiveMasterKey(app)
+            ?: error("Native shield key unavailable — build/tamper integrity failed.")
+          try {
+            val lockedBytes = PyLockCipher.encryptA9xBytes(
               rawBytes = rawInput,
               originalFileName = baseName,
-              password = password,
+              masterKey32 = masterKey,
+              validityDays = safeValidityDays,
             )
-            val roundTrip = PyLockCipher.tryUnlockAnyFileBytes(lockedBytes, password)
+            val roundTrip = PyLockCipher.tryUnlockA9xBytes(lockedBytes, masterKey)
             check(roundTrip != null && roundTrip.rawBytes.contentEquals(rawInput)) {
-              "Self-verification failed after ARLOCK01 encryption."
+              "Self-verification failed after .A9X cloaking."
             }
             lockedBytes
-          }
-        }
-        result.onSuccess { lockedBytes ->
-          pyLockToolFlow.update {
-            it.copy(
-              isProcessing = false,
-              encryptedCode = "",
-              outputBytes = lockedBytes,
-              isBinaryOutput = true,
-              outputMimeType = "application/octet-stream",
-              outputFileName = outName,
-              error = null,
-              success = "Locked '$outName' (${lockedBytes.size} B · ARLOCK01 AES-256-GCM). Ready to download!",
-            )
-          }
-          adminNoticeFlow.value = "Locked $outName (ARLOCK01) and verified!"
-        }.onFailure { err ->
-          pyLockToolFlow.update {
-            it.copy(
-              isProcessing = false,
-              error = err.localizedMessage ?: "Failed to lock file.",
-              success = null,
-            )
+          } finally {
+            masterKey.fill(0)
           }
         }
       }
+      result.onSuccess { lockedBytes ->
+        pyLockToolFlow.update {
+          it.copy(
+            isProcessing = false,
+            encryptedCode = "",
+            outputBytes = lockedBytes,
+            isBinaryOutput = true,
+            outputMimeType = "application/octet-stream",
+            outputFileName = outName,
+            error = null,
+            success = "Cloaked '$outName' (${lockedBytes.size} B · .A9X App-Only · $validityLabel)!",
+          )
+        }
+        adminNoticeFlow.value = "Cloaked $outName (.A9X · $validityLabel) & verified!"
+      }.onFailure { err ->
+        pyLockToolFlow.update {
+          it.copy(
+            isProcessing = false,
+            error = err.localizedMessage ?: "Failed to cloak file into .A9X.",
+            success = null,
+          )
+        }
+      }
+      return@launch
+
     }
   }
 
@@ -2680,6 +2591,7 @@ class PyRunnerViewModel(
               current.sourceFileName.removePrefix("protected_").ifBlank { "unlocked.py" }
             }
             val unlockedText = String(res.data.rawBytes, Charsets.UTF_8)
+            val validityText = if (res.validityDays > 0) "${res.validityDays}d validity" else "Lifetime"
             pyLockToolFlow.update {
               it.copy(
                 isProcessing = false,
@@ -2689,7 +2601,7 @@ class PyRunnerViewModel(
                 outputMimeType = "text/x-python",
                 outputFileName = outName,
                 error = null,
-                success = "Unlocked '$outName' (${res.data.rawBytes.size} B · verified · ${res.validityDays}d validity)!",
+                success = "Unlocked '$outName' (${res.data.rawBytes.size} B · verified · $validityText)!",
               )
             }
             adminNoticeFlow.value = "Unlocked $outName!"
@@ -2924,6 +2836,17 @@ class PyRunnerViewModel(
   fun openAdminDialog() {
     if (!IntegrityGuard.verifyOrExit(app)) return
     if (vipStateFlow.value.isAdmin) {
+      if (vercelAdminSecretsFlow.value.hmacSecret.isBlank() || vercelAdminSecretsFlow.value.endpointUrl.isBlank()) {
+        val effUrl = repo.resolveEffectiveVercelEndpoint(globalConfigFlow.value)
+        val builtin = repo.resolveBuiltinGatewayCredentials()
+        if (builtin != null) {
+          vercelAdminSecretsFlow.value = builtin.copy(
+            endpointUrl = effUrl,
+            certPinsCsv = globalConfigFlow.value.vercelCertPins,
+            usingBuiltinPassport = true,
+          )
+        }
+      }
       showAdminDialogFlow.value = true
       refreshAdminDashboardData(showNotice = false)
     } else {

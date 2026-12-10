@@ -61,39 +61,22 @@ internal fun AdminCustomizationTab(
 ) {
   var appTitleOverride by remember(globalConfig.appTitleOverride) { mutableStateOf(globalConfig.appTitleOverride) }
   var appSubtitleOverride by remember(globalConfig.appSubtitleOverride) { mutableStateOf(globalConfig.appSubtitleOverride) }
-  var compactHeaderMode by remember(globalConfig.compactHeaderMode) { mutableStateOf(globalConfig.compactHeaderMode) }
   var terminalFontSizeSp by remember(globalConfig.terminalFontSizeSp) { mutableIntStateOf(globalConfig.terminalFontSizeSp.coerceIn(8, 16)) }
-  var maxTerminalLines by remember(globalConfig.maxTerminalLines) { mutableIntStateOf(globalConfig.maxTerminalLines.coerceIn(60, 2000)) }
-  var autoClearTopLogs by remember(globalConfig.autoClearTopLogs) { mutableStateOf(globalConfig.autoClearTopLogs) }
-  var terminalLineSpacing by remember(globalConfig.terminalLineSpacing) { mutableStateOf(globalConfig.terminalLineSpacing.ifBlank { "NORMAL" }) }
-  var showLineNumbers by remember(globalConfig.showLineNumbers) { mutableStateOf(globalConfig.showLineNumbers) }
-  var terminalWordWrap by remember(globalConfig.terminalWordWrap) { mutableStateOf(globalConfig.terminalWordWrap) }
-  var showCopyLogBtn by remember(globalConfig.showCopyLogBtn) { mutableStateOf(globalConfig.showCopyLogBtn) }
-  var confirmDeleteAccount by remember(globalConfig.confirmDeleteAccount) { mutableStateOf(globalConfig.confirmDeleteAccount) }
   var lightingMode by remember(globalConfig.lightingMode) { mutableStateOf(globalConfig.lightingMode.ifBlank { "STANDARD" }) }
   var vipWingsEnabled by remember(globalConfig.vipWingsEnabled) { mutableStateOf(globalConfig.vipWingsEnabled) }
   var vipWelcomeNote by remember(globalConfig.vipWelcomeNote) { mutableStateOf(globalConfig.vipWelcomeNote) }
-  var macro1Label by remember(globalConfig.macro1Label) { mutableStateOf(globalConfig.macro1Label.ifBlank { "Input 1" }) }
-  var macro1Command by remember(globalConfig.macro1Command) { mutableStateOf(globalConfig.macro1Command.ifBlank { "1" }) }
-  var macro2Label by remember(globalConfig.macro2Label) { mutableStateOf(globalConfig.macro2Label.ifBlank { "Input 2" }) }
-  var macro2Command by remember(globalConfig.macro2Command) { mutableStateOf(globalConfig.macro2Command.ifBlank { "2" }) }
-  var autoScrollTerminal by remember(globalConfig.autoScrollTerminal) { mutableStateOf(globalConfig.autoScrollTerminal) }
-  var autoClearOnRestart by remember(globalConfig.autoClearOnRestart) { mutableStateOf(globalConfig.autoClearOnRestart) }
   var allowFloatingWindow by remember(globalConfig.allowFloatingWindow) { mutableStateOf(globalConfig.allowFloatingWindow) }
-  var showQuickMacros by remember(globalConfig.showQuickMacros) { mutableStateOf(globalConfig.showQuickMacros) }
-  var showDeleteAccountBtn by remember(globalConfig.showDeleteAccountBtn) { mutableStateOf(globalConfig.showDeleteAccountBtn) }
 
   Column(
     modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
     verticalArrangement = Arrangement.spacedBy(12.dp),
   ) {
-    // 1. Branding & Header Studio
-    StudioSectionCard("Branding & Header Studio", AppIcons.Palette, RoyalGold) {
+    StudioSectionCard("App Branding & Header", AppIcons.Palette, RoyalGold) {
       OutlinedTextField(
         value = appTitleOverride,
         onValueChange = { appTitleOverride = it.take(40) },
         singleLine = true,
-        label = { Text("Custom Header Title", fontSize = 11.sp) },
+        label = { Text("Custom App Header Title", fontSize = 11.sp) },
         placeholder = { Text("ARIYAN GLORY PRO", fontSize = 11.sp) },
         textStyle = TextStyle(fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold),
         shape = RoundedCornerShape(12.dp),
@@ -103,13 +86,12 @@ internal fun AdminCustomizationTab(
         value = appSubtitleOverride,
         onValueChange = { appSubtitleOverride = it.take(60) },
         singleLine = true,
-        label = { Text("Custom Header Subtitle", fontSize = 11.sp) },
-        placeholder = { Text("Optional status tagline under title…", fontSize = 11.sp) },
+        label = { Text("Custom Header Subtitle (Optional)", fontSize = 11.sp) },
+        placeholder = { Text("Optional tagline under title…", fontSize = 11.sp) },
         textStyle = TextStyle(fontSize = 12.sp),
         shape = RoundedCornerShape(12.dp),
         modifier = Modifier.fillMaxWidth().testTag("studio_subtitle_input"),
       )
-      StudioSwitchRow("Compact Header Mode", "Slim top bar padding & avatar size", compactHeaderMode, { compactHeaderMode = it }, ElectricCyan, Color(0xFF041418))
 
       Surface(
         color = DeepGoldSurface.copy(alpha = 0.65f),
@@ -118,7 +100,7 @@ internal fun AdminCustomizationTab(
         modifier = Modifier.fillMaxWidth(),
       ) {
         Row(
-          modifier = Modifier.padding(horizontal = 12.dp, vertical = if (compactHeaderMode) 6.dp else 10.dp),
+          modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.SpaceBetween,
         ) {
@@ -135,8 +117,7 @@ internal fun AdminCustomizationTab(
       }
     }
 
-    // 2. Terminal & Console Engine Studio
-    StudioSectionCard("Terminal & Console Studio", AppIcons.Tune, ElectricCyan) {
+    StudioSectionCard("Console Display & Effects", AppIcons.Tune, ElectricCyan) {
       Text("Console Font Size (${terminalFontSizeSp}sp)", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold), color = ElectricCyan)
       Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         listOf(8, 9, 10, 11, 12, 14, 16).forEach { spVal ->
@@ -144,76 +125,26 @@ internal fun AdminCustomizationTab(
         }
       }
 
-      Text("Line Spacing ($terminalLineSpacing)", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold), color = NeonEmerald)
-      Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        listOf("COMPACT", "NORMAL", "RELAXED").forEach { sp ->
-          ChipSelector(sp, terminalLineSpacing.equals(sp, true), NeonEmerald, Color(0xFF041410)) { terminalLineSpacing = sp }
-        }
-      }
-
-      Text("Max Scrollback Buffer ($maxTerminalLines lines)", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold), color = RoyalGold)
-      Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        listOf(80, 120, 200, 350).forEach { linesVal ->
-          ChipSelector("$linesVal", maxTerminalLines == linesVal, RoyalGold, OnRoyalGold) { maxTerminalLines = linesVal }
-        }
-      }
-
-      Surface(color = Color(0xFF070A12), shape = RoundedCornerShape(10.dp), border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.35f)), modifier = Modifier.fillMaxWidth()) {
-        val prefix = if (showLineNumbers) "001 | " else ""
-        Text(
-          text = "$prefix$ python main.py --wrap=${terminalWordWrap} # ${terminalFontSizeSp}sp",
-          fontFamily = JetBrainsMonoFamily,
-          fontSize = terminalFontSizeSp.coerceIn(8, 16).sp,
-          lineHeight = (terminalFontSizeSp.coerceIn(8, 16) + 4).sp,
-          color = NeonEmerald,
-          modifier = Modifier.padding(10.dp),
-        )
-      }
-
-      StudioSwitchRow("Auto-Clear Top Logs (Lag-Free)", "Automatically trim oldest top lines to keep live output crisp & fast", autoClearTopLogs, { autoClearTopLogs = it }, ElectricCyan, Color(0xFF041418))
-      StudioSwitchRow("Show Line Numbers", "Prefix console lines with 001, 002 index numbers", showLineNumbers, { showLineNumbers = it }, ElectricCyan, Color(0xFF041418))
-      StudioSwitchRow("Console Word Wrap", "Wrap long lines inside terminal instead of horizontal scroll", terminalWordWrap, { terminalWordWrap = it }, RoyalGold, OnRoyalGold)
-      StudioSwitchRow("Show 1-Tap Copy Log", "Expose Copy Console Log button in terminal header", showCopyLogBtn, { showCopyLogBtn = it }, NeonEmerald, Color(0xFF041410))
-      StudioSwitchRow("Auto-Scroll Output", "Automatically follow newest log lines", autoScrollTerminal, { autoScrollTerminal = it }, NeonEmerald, Color(0xFF041410))
-      StudioSwitchRow("Auto-Clear on Restart", "Wipe old console output when restarting Python", autoClearOnRestart, { autoClearOnRestart = it }, SignalAmber, Color(0xFF1F1200))
-    }
-
-    // 3. Royal VIP Wings, Lighting & Macros Studio
-    StudioSectionCard("VIP Wings, Lighting & Custom Macros", AppIcons.AutoAwesome, CyberViolet) {
-      Text("RGB Lighting Intensity ($lightingMode)", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold), color = CyberViolet)
+      Text("RGB Glow Mode ($lightingMode)", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold), color = CyberViolet)
       Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         listOf("OFF", "SUBTLE", "STANDARD", "TURBO").forEach { mode ->
           val accent = when (mode) { "TURBO" -> NeonEmerald; "STANDARD" -> RoyalGold; "SUBTLE" -> ElectricCyan; else -> SignalAmber }
           ChipSelector(mode, lightingMode.equals(mode, true), accent, Color(0xFF050912)) { lightingMode = mode }
         }
       }
-      StudioSwitchRow("Animated Dual VIP Wings", "Render animated Royal Cyber-Angel wings in VIP Portal & Engine", vipWingsEnabled, { vipWingsEnabled = it }, RoyalGold, OnRoyalGold)
+
+      StudioSwitchRow("Animated VIP Wings", "Show animated gold wings in VIP dialog", vipWingsEnabled, { vipWingsEnabled = it }, RoyalGold, OnRoyalGold)
       OutlinedTextField(
         value = vipWelcomeNote,
         onValueChange = { vipWelcomeNote = it.take(160) },
         singleLine = true,
-        label = { Text("VIP Lounge Welcome Note (Optional)", fontSize = 11.sp) },
+        label = { Text("VIP Welcome Note (Optional)", fontSize = 11.sp) },
         placeholder = { Text("Welcome to Royal VIP Lounge!", fontSize = 11.sp) },
         textStyle = TextStyle(fontSize = 12.sp),
         shape = RoundedCornerShape(12.dp),
         modifier = Modifier.fillMaxWidth(),
       )
-      StudioSwitchRow("Show VIP Quick Macros", "Display quick command pills in VIP Engine bar", showQuickMacros, { showQuickMacros = it }, RoyalGold, OnRoyalGold)
-      Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        OutlinedTextField(value = macro1Label, onValueChange = { macro1Label = it.take(24) }, singleLine = true, label = { Text("Macro 1 Label", fontSize = 10.5.sp) }, textStyle = TextStyle(fontSize = 11.5.sp), shape = RoundedCornerShape(12.dp), modifier = Modifier.weight(1f))
-        OutlinedTextField(value = macro1Command, onValueChange = { macro1Command = it.take(64) }, singleLine = true, label = { Text("Macro 1 Cmd", fontSize = 10.5.sp) }, textStyle = TextStyle(fontFamily = JetBrainsMonoFamily, fontSize = 11.5.sp), shape = RoundedCornerShape(12.dp), modifier = Modifier.weight(1f))
-      }
-      Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        OutlinedTextField(value = macro2Label, onValueChange = { macro2Label = it.take(24) }, singleLine = true, label = { Text("Macro 2 Label", fontSize = 10.5.sp) }, textStyle = TextStyle(fontSize = 11.5.sp), shape = RoundedCornerShape(12.dp), modifier = Modifier.weight(1f))
-        OutlinedTextField(value = macro2Command, onValueChange = { macro2Command = it.take(64) }, singleLine = true, label = { Text("Macro 2 Cmd", fontSize = 10.5.sp) }, textStyle = TextStyle(fontFamily = JetBrainsMonoFamily, fontSize = 11.5.sp), shape = RoundedCornerShape(12.dp), modifier = Modifier.weight(1f))
-      }
-    }
-
-    // 4. Workspace Safety Toggles
-    StudioSectionCard("Workspace Safety & Overlay Toggles", AppIcons.Bolt, NeonEmerald) {
-      StudioSwitchRow("Allow Floating PiP Window", "Enable floating terminal corner button & background overlay", allowFloatingWindow, { allowFloatingWindow = it }, NeonEmerald, Color(0xFF041410))
-      StudioSwitchRow("Show Account Reset Button", "Expose accounts-wipe button in console header", showDeleteAccountBtn, { showDeleteAccountBtn = it }, SignalCrimson, Color.White)
-      StudioSwitchRow("Confirm Account Deletion", "Ask user confirmation before wiping accounts file", confirmDeleteAccount, { confirmDeleteAccount = it }, SignalAmber, Color(0xFF1F1200))
+      StudioSwitchRow("Allow Floating Window", "Allow user to open floating PiP terminal", allowFloatingWindow, { allowFloatingWindow = it }, NeonEmerald, Color(0xFF041410))
     }
 
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -223,28 +154,11 @@ internal fun AdminCustomizationTab(
             globalConfig.copy(
               appTitleOverride = appTitleOverride.trim().take(40),
               appSubtitleOverride = appSubtitleOverride.trim().take(60),
-              compactHeaderMode = compactHeaderMode,
-              showLiveCounter = false,
               terminalFontSizeSp = terminalFontSizeSp.coerceIn(8, 16),
-              maxTerminalLines = maxTerminalLines.coerceIn(60, 2000),
-              autoClearTopLogs = autoClearTopLogs,
-              terminalLineSpacing = terminalLineSpacing,
-              showLineNumbers = showLineNumbers,
-              terminalWordWrap = terminalWordWrap,
-              showCopyLogBtn = showCopyLogBtn,
-              confirmDeleteAccount = confirmDeleteAccount,
               lightingMode = lightingMode,
               vipWingsEnabled = vipWingsEnabled,
               vipWelcomeNote = vipWelcomeNote.trim().take(160),
-              macro1Label = macro1Label.trim().ifBlank { "Input 1" }.take(24),
-              macro1Command = macro1Command.trim().ifBlank { "1" }.take(64),
-              macro2Label = macro2Label.trim().ifBlank { "Input 2" }.take(24),
-              macro2Command = macro2Command.trim().ifBlank { "2" }.take(64),
-              autoScrollTerminal = autoScrollTerminal,
-              autoClearOnRestart = autoClearOnRestart,
               allowFloatingWindow = allowFloatingWindow,
-              showQuickMacros = showQuickMacros,
-              showDeleteAccountBtn = showDeleteAccountBtn,
             ),
           )
         },
@@ -267,7 +181,7 @@ internal fun AdminCustomizationTab(
       ) {
         Icon(AppIcons.RestartAlt, contentDescription = null, modifier = Modifier.size(16.dp))
         Spacer(modifier = Modifier.width(4.dp))
-        Text("Reset Defaults", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold), maxLines = 1)
+        Text("Reset", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold), maxLines = 1)
       }
     }
     Spacer(modifier = Modifier.height(16.dp))
